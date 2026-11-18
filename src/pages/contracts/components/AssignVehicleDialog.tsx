@@ -24,7 +24,7 @@ import { applyApiErrors, getApiError, isConcurrentUpdateError } from "@/utils/ap
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { PickList, type PickOption } from "./PickList";
 import { cn } from "@/lib/utils";
-import type { LineView } from "@/utils/contractLines";
+import { suggestWorkDays, type LineView } from "@/utils/contractLines";
 import type { ContractVehicle } from "@/types/contract.types";
 
 interface AssignVehicleDialogProps {
@@ -60,7 +60,10 @@ function AssignVehicleForm({
   // Giữ cả option đã chọn: danh sách lọc từ server nên xe đã chọn có thể không còn trong trang kết quả
   const [selectedVehicle, setSelectedVehicle] = useState<PickOption | undefined>();
   const vehicleId = selectedVehicle?.id;
-  const [workDays, setWorkDays] = useState(0);
+  // Đề xuất từ dòng (1 Tháng → 30 ngày…); form mount lại theo key={line.id} nên chỉ cần khởi tạo 1 lần.
+  // Xe thay thế chỉ làm phần còn lại của dòng → không điền sẵn
+  const suggestedDays = replaces ? undefined : suggestWorkDays(line);
+  const [workDays, setWorkDays] = useState(suggestedDays ?? 0);
   const [note, setNote] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const debouncedSearch = useDebounce(search.trim(), 300);
@@ -136,7 +139,8 @@ function AssignVehicleForm({
       </MobileSheetHeader>
 
       <form
-        className="min-w-0 max-w-full overflow-x-hidden"
+        // Desktop: body/footer không có padding, khoảng cách vốn do gap của DialogContent — bọc form thì mất → tự thêm gap
+        className="min-w-0 max-w-full overflow-x-hidden sm:flex sm:flex-col sm:gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (!vehicleId) return;
@@ -152,7 +156,11 @@ function AssignVehicleForm({
                 {line.service.name}
                 <span className="font-normal text-text-secondary">
                   {" "}
-                  · {line.quantity} {line.unit}
+                  {/* Dòng thuê xe: quantity là số xe, thời lượng nằm ở duration (cùng cách diễn giải với formatLineCalculation) */}
+                  ·{" "}
+                  {line.service.allowVehicle
+                    ? `${line.quantity} xe${line.duration != null ? ` × ${line.duration} ${line.unit}` : ""}`
+                    : `${line.quantity} ${line.unit}`}
                 </span>
               </p>
             </AppTooltip>
@@ -260,6 +268,23 @@ function AssignVehicleForm({
             />
             {fieldErrors.workDays && (
               <p className="text-[length:var(--fs-sm)] text-error">{fieldErrors.workDays}</p>
+            )}
+            {suggestedDays != null && (
+              <p className="text-[length:var(--fs-sm)] text-text-secondary">
+                Gợi ý theo dòng dịch vụ ({line.duration ?? 1} {line.unit} ≈ {suggestedDays} ngày)
+                {workDays !== suggestedDays && (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={() => setWorkDays(suggestedDays)}
+                      className="cursor-pointer text-primary underline-offset-2 hover:underline"
+                    >
+                      Dùng gợi ý
+                    </button>
+                  </>
+                )}
+              </p>
             )}
             {replaces && (
               <p className="text-[length:var(--fs-sm)] text-text-secondary">

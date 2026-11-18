@@ -532,9 +532,9 @@ export default function ContractDetailPage() {
         <TabsContent value="addendums">
           <AddendumsTab
             contractId={contractId}
-            contractStatus={contract.status}
-            contractStartDate={contract.startDate}
+            contract={contract}
             canEdit={canEdit}
+            onGoToIncidents={() => setActiveTab("incidents")}
           />
         </TabsContent>
         {canFinance && <TabsContent value="acceptance">

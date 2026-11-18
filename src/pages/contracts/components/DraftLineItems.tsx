@@ -26,8 +26,8 @@ import { formatCurrency } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { ExtractedFileTotals } from "@/types/contract.types";
 
-// Khối "Dịch vụ & xe" dạng nháp, dùng chung cho form Tạo hợp đồng và form Thêm phụ lục
-// (cả hai gửi `lineItems[]` cùng dạng, BE trả cùng mã lỗi + field `lineItems[i]...`)
+// Khối "Dịch vụ & xe" dạng nháp, dùng chung cho form Tạo hợp đồng, form Thêm phụ lục
+// và form Soạn/Sửa báo giá (`withVehicles={false}`) — cùng gửi `lineItems[]`, BE trả cùng mã lỗi + field `lineItems[i]...`
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceOption {
@@ -60,6 +60,12 @@ interface DraftLineItemsProps {
   title?: string;
   /** Gợi ý khi chưa có dòng nào và người dùng có quyền thêm */
   emptyHint?: string;
+  /** false (báo giá): ẩn toàn bộ phần chọn xe và không tải xe at_yard. Mặc định true (HĐ / phụ lục) */
+  withVehicles?: boolean;
+  /** Nhãn dòng tổng cuối khối (mặc định "Tổng cộng") */
+  totalLabel?: string;
+  /** Chú thích dưới dòng tổng */
+  totalNote?: string;
 }
 
 export function DraftLineItems({
@@ -71,6 +77,9 @@ export function DraftLineItems({
   enabled,
   title = "Dịch vụ & xe",
   emptyHint = "Chưa có dịch vụ nào",
+  withVehicles = true,
+  totalLabel = "Tổng cộng",
+  totalNote,
 }: DraftLineItemsProps) {
   // Thiếu service_catalog.view thì GET /service-catalog trả 403 → không gọi, ẩn nút thêm dịch vụ
   const { hasPermission } = usePermission();
@@ -90,7 +99,7 @@ export function DraftLineItems({
   const { data: vehiclesRes } = useQuery({
     queryKey: [...QUERY_KEYS.vehicles.all, { status: "at_yard", forContract: true }],
     queryFn: () => getVehicles({ status: "at_yard", page_size: 100 }),
-    enabled,
+    enabled: enabled && withVehicles,
     staleTime: 60 * 1000,
   });
   // Xe đã gán vẫn at_yard cho tới khi giao → currentContract để loại xe đang được giữ cho HĐ khác
@@ -138,6 +147,18 @@ export function DraftLineItems({
         <div className="space-y-3">
           {lineItems.map((item, index) => {
             const selectedService = activeServices.find((service) => service.id === item.service_id);
+            // Dòng đã lưu (sửa báo giá) có thể thuộc dịch vụ đã ẩn / người dùng không xem được danh mục
+            // → vẫn hiện tên dịch vụ hiện tại trong ô chọn
+            const missingCurrentService = item.service_id !== null && !selectedService;
+            // Đơn vị đã lưu có thể không còn trong danh mục → vẫn giữ trong danh sách để ô không trống
+            // (sửa báo giá: giữ nguyên dịch vụ + đơn vị thì BE không kiểm tra lại theo danh mục)
+            const unitOptions = selectedService
+              ? item.unit && !selectedService.units.includes(item.unit)
+                ? [item.unit, ...selectedService.units]
+                : selectedService.units
+              : item.unit
+                ? [item.unit]
+                : [];
             // Một xe chỉ nằm ở 1 dòng chưa trả (BE 409 VEHICLE_ALREADY_IN_CONTRACT) → ẩn xe đã chọn ở dòng khác
             const takenVehicleIds = lineItems
               .filter((li) => li._key !== item._key)
@@ -183,6 +204,11 @@ export function DraftLineItems({
                         <SelectValue placeholder="Chọn dịch vụ" />
                       </SelectTrigger>
                       <SelectContent>
+                        {missingCurrentService && (
+                          <SelectItem value={String(item.service_id)} disabled>
+                            {item.service_name || `Dịch vụ #${item.service_id}`}
+                          </SelectItem>
+                        )}
                         {activeServices.map((s) => (
                           <SelectItem key={s.id} value={String(s.id)}>
                             {s.name} ({s.units.join(", ")})
@@ -208,7 +234,7 @@ export function DraftLineItems({
                           <SelectValue placeholder="Chọn đơn vị" />
                         </SelectTrigger>
                         <SelectContent>
-                          {(selectedService?.units ?? (item.unit ? [item.unit] : [])).map((unit) => (
+                          {unitOptions.map((unit) => (
                             <SelectItem key={unit} value={unit}>
                               {unit}
                             </SelectItem>
@@ -281,7 +307,7 @@ export function DraftLineItems({
                   </div>
 
                   {/* Xe của dòng — có thể chọn tối đa quantity xe */}
-                  {item.allow_vehicle && (
+                  {withVehicles && item.allow_vehicle && (
                     <div className="space-y-3 rounded-md bg-bg-page p-3">
                       <div className="space-y-1.5">
                         <Label className="text-sm">
@@ -414,11 +440,12 @@ export function DraftLineItems({
               </>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-text-primary">Tổng cộng</span>
+              <span className="text-sm font-medium text-text-primary">{totalLabel}</span>
               <span className="text-base font-semibold text-primary">
                 {formatCurrency(fileTotals?.totalAmount ?? draftTotal)}
               </span>
             </div>
+            {totalNote && <p className="mt-1 text-xs text-text-secondary">{totalNote}</p>}
           </div>
         </div>
       )}

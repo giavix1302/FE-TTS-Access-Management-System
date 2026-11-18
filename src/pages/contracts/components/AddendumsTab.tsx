@@ -21,9 +21,8 @@ import { getAddendums, createAddendum, updateAddendum, deleteAddendum } from '@/
 import { uploadDocument } from '@/api/documents.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { isContractOpen } from '@/constants/contractStatus'
-import { usePermission } from '@/hooks/usePermission'
 import { useReplaceDocument } from '@/hooks/useReplaceDocument'
-import { LineItemDialog } from './LineItemDialog'
+import { ServiceLinesSection } from './ServiceLinesTab'
 import { DraftLineItems } from './DraftLineItems'
 import {
   applyLineItemApiErrors,
@@ -35,10 +34,9 @@ import {
 } from '@/utils/draftLineItems'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
-import { formatLineCalculation } from '@/utils/contractLines'
-import { formatCurrency, formatDate, toDateOnly } from '@/utils/format'
+import { formatDate, toDateOnly } from '@/utils/format'
 import type {
-  ContractStatus,
+  ContractDetail,
   Addendum,
   AddendumAutofillFields,
   ExtractedFileTotals,
@@ -364,22 +362,19 @@ function AddendumDialog({
 // ─── AddendumsTab ─────────────────────────────────────────────────────────────
 interface AddendumsTabProps {
   contractId: number
-  contractStatus: ContractStatus
-  /** Ngày bắt đầu HĐ — chặn chọn ngày bắt đầu phụ lục sớm hơn */
-  contractStartDate?: string
+  /** Detail HĐ: status, ngày bắt đầu (chặn ngày bắt đầu phụ lục sớm hơn) và lineItems/vehicles cho khối Dịch vụ & xe */
+  contract: ContractDetail
   canEdit: boolean
+  /** VEHICLE_HAS_INCIDENTS → dẫn sang tab Sự cố */
+  onGoToIncidents?: () => void
 }
 
-export function AddendumsTab({ contractId, contractStatus, contractStartDate, canEdit }: AddendumsTabProps) {
+export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }: AddendumsTabProps) {
   const queryClient = useQueryClient()
-  const { hasPermission } = usePermission()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Addendum | undefined>()
   const [deletingId, setDeletingId] = useState<number | null>(null)
-  // Thêm dòng dịch vụ cho phụ lục — cần cả contracts.update lẫn service_catalog.view (giống dòng HĐ gốc)
-  const [addingLineTo, setAddingLineTo] = useState<Addendum | undefined>()
-  const canWrite = canEdit && isContractOpen(contractStatus)
-  const canAddService = canWrite && hasPermission('service_catalog.view')
+  const canWrite = canEdit && isContractOpen(contract.status)
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'addendums'],
@@ -420,133 +415,102 @@ export function AddendumsTab({ contractId, contractStatus, contractStartDate, ca
         <div className="space-y-3">
           {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}
         </div>
-      ) : !addendums || addendums.length === 0 ? (
+      ) : addendums.length === 0 ? (
         <EmptyState description="Chưa có phụ lục nào" />
       ) : (
-        addendums.map((item) => {
-          const lineItems = item.lineItems ?? []
-          const hasLines = lineItems.length > 0
+        <div className="space-y-3">
+        {addendums.map((item) => {
+          // BE chặn xóa phụ lục còn dòng (409 ADDENDUM_HAS_LINE_ITEMS) → disable trước.
+          // Đếm theo detail HĐ để khớp với khối Dịch vụ & xe bên dưới
+          const hasLines = contract.lineItems.some((li) => li.addendumId === item.id)
           return (
-          <div key={item.id} className="bg-bg-card rounded-lg border border-border p-4 mb-3 last:mb-0 space-y-3">
-            {/* Row 1: info + actions */}
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex-1 min-w-0">
-                <p className="font-mono font-semibold text-sm text-text-primary">{item.addendumNumber}</p>
-                <div className="flex flex-wrap gap-1.5 mt-2">
+            <div key={item.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
+              {/* Header: số phụ lục + ngày bắt đầu + thao tác (cùng kiểu BBNT) */}
+              <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="min-w-0 break-words font-semibold text-text-primary">{item.addendumNumber}</p>
                   {item.startDate && (
-                    <span className="bg-primary-light text-primary text-xs px-2.5 py-1 rounded-full flex items-center gap-1">
-                      <CalendarIcon size={10} />
-                      Từ {formatDate(item.startDate)}
-                    </span>
+                    <AppTooltip content="Ngày bắt đầu">
+                      <span className="inline-flex items-center gap-1 text-sm text-text-secondary">
+                        <CalendarIcon size={14} />
+                        Từ {formatDate(toDateOnly(item.startDate))}
+                      </span>
+                    </AppTooltip>
                   )}
-                  <span className="bg-primary-light text-primary text-xs px-2.5 py-1 rounded-full">
-                    {formatCurrency(item.totalAmount)}
-                  </span>
                 </div>
-                {item.content && (
-                  <p className="text-sm text-text-secondary mt-2 line-clamp-2">{item.content}</p>
-                )}
-              </div>
-              {canWrite && (
-                <div className="flex items-center gap-0.5 flex-none">
-                  <AppTooltip content="Chỉnh sửa phụ lục">
-                    <Button variant="ghost" size="sm" onClick={() => openEdit(item)} className="cursor-pointer h-8 w-8 p-0">
-                      <Pencil size={14} />
-                    </Button>
-                  </AppTooltip>
-                  {/* BE chặn xóa phụ lục còn dòng (409 ADDENDUM_HAS_LINE_ITEMS) → disable trước */}
-                  <AppTooltip content={hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : 'Xóa phụ lục'}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={hasLines}
-                      onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }}
-                      className="cursor-pointer h-8 w-8 p-0 hover:bg-error hover:text-white"
-                    >
-                      <Trash2 size={14} />
-                    </Button>
-                  </AppTooltip>
-                </div>
-              )}
-            </div>
-
-            {/* Row 2: dòng dịch vụ của phụ lục (gán xe / sửa dòng ở mục Dịch vụ & xe, tab Hợp đồng) */}
-            <div className="pt-3 border-t border-border space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">Dịch vụ</p>
-                {canAddService && (
-                  <button
-                    type="button"
-                    onClick={() => setAddingLineTo(item)}
-                    className="flex items-center gap-1 text-xs text-primary hover:underline cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Thêm dịch vụ
-                  </button>
-                )}
-              </div>
-              {!hasLines ? (
-                <p className="text-xs text-text-disabled">Chưa có dòng dịch vụ</p>
-              ) : (
-                <>
-                  <ul className="space-y-1">
-                    {lineItems.map((li) => (
-                      <li key={li.id} className="flex justify-between gap-3 text-sm">
-                        <span className="min-w-0 text-text-primary">
-                          {li.service.name}{' '}
-                          <span className="text-text-secondary">
-                            · {formatLineCalculation(li)}
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-medium text-text-primary">{formatCurrency(li.lineTotal)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {/* Tiền phụ lục do BE tự tính — chỉ đọc */}
-                  <div className="rounded-md bg-primary-light px-3 py-2 text-xs text-text-secondary space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Cộng tiền hàng</span>
-                      <span className="font-medium text-text-primary">{formatCurrency(item.subtotal)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>VAT</span>
-                      <span className="font-medium text-text-primary">{formatCurrency(item.taxAmount)}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="font-semibold text-text-primary">Tổng phụ lục</span>
-                      <span className="font-bold text-primary">{formatCurrency(item.totalAmount)}</span>
-                    </div>
+                {canWrite && (
+                  <div className="flex flex-none items-center gap-0.5">
+                    <AppTooltip content="Chỉnh sửa phụ lục">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEdit(item)}
+                        className="h-8 w-8 cursor-pointer p-0"
+                        aria-label="Chỉnh sửa phụ lục"
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                    </AppTooltip>
+                    <AppTooltip content={hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : 'Xóa phụ lục'}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={hasLines}
+                        onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }}
+                        className="h-8 w-8 cursor-pointer p-0 hover:bg-error hover:text-white"
+                        aria-label="Xóa phụ lục"
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </AppTooltip>
                   </div>
-                </>
-              )}
-            </div>
+                )}
+              </div>
 
-            {/* Row 3: file */}
-            <div className="pt-3 border-t border-border">
-              <AddendumFileCard
-                document={item.document}
-                addendumId={item.id}
+              {item.content && (
+                <div className="border-b border-border px-4 py-3">
+                  <AppTooltip content={item.content} onlyWhenTruncated>
+                    <p className="line-clamp-3 whitespace-pre-line text-[length:var(--fs-sm)] text-text-secondary">
+                      {item.content}
+                    </p>
+                  </AppTooltip>
+                </div>
+              )}
+
+              {/* Dịch vụ & xe — dùng lại đúng khối của tab Hợp đồng (có gán xe / sửa ngày xuất / xe thay thế) */}
+              <ServiceLinesSection
+                contract={contract}
                 contractId={contractId}
-                canEdit={canWrite}
+                canEdit={canEdit}
+                totalsAside
+                addendum={item}
+                onGoToIncidents={onGoToIncidents}
               />
+
+              {/* File đính kèm */}
+              <div className="space-y-2 border-t border-border px-4 py-3">
+                <p className="text-[length:var(--fs-xs)] font-medium uppercase tracking-wide text-text-secondary">
+                  File đính kèm
+                </p>
+                <AddendumFileCard
+                  document={item.document}
+                  addendumId={item.id}
+                  contractId={contractId}
+                  canEdit={canWrite}
+                />
+              </div>
             </div>
-          </div>
           )
-        })
+        })}
+        </div>
       )}
 
       <AddendumDialog
         open={dialogOpen}
         onOpenChange={(v) => { setDialogOpen(v); if (!v) setEditingItem(undefined) }}
         contractId={contractId}
-        contractStartDate={contractStartDate}
+        contractStartDate={contract.startDate}
         editItem={editingItem}
-      />
-
-      <LineItemDialog
-        open={!!addingLineTo}
-        onOpenChange={(v) => { if (!v) setAddingLineTo(undefined) }}
-        contractId={contractId}
-        addendum={addingLineTo}
       />
 
       <ConfirmModal

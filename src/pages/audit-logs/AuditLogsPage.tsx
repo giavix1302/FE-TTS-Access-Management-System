@@ -200,7 +200,7 @@ export default function AuditLogsPage() {
         </div>
       </FilterToolbar>
 
-      <div className="rounded-lg border border-border bg-bg-card p-3 shadow-card">
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-bg-card p-3 shadow-card">
       {/* List */}
       {isLoading ? (
         <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-white">

@@ -21,6 +21,10 @@ import ServiceCatalogPage from "@/pages/service-catalog/ServiceCatalogPage";
 import RolesPermissionsPage from "@/pages/roles/RolesPermissionsPage";
 import ProfilePage from "@/pages/profile/ProfilePage";
 import AuditLogsPage from "@/pages/audit-logs/AuditLogsPage";
+import QuotationListPage from "@/pages/quotations/QuotationListPage";
+import QuotationDetailPage from "@/pages/quotations/QuotationDetailPage";
+import QuotationTemplatesPage from "@/pages/quotation-templates/QuotationTemplatesPage";
+import PublicQuotationPage from "@/pages/share/PublicQuotationPage";
 import ComingSoonPage from "@/pages/coming-soon/ComingSoonPage";
 import NotFoundPage from "@/pages/not-found/NotFoundPage";
 
@@ -28,6 +32,11 @@ export const router = createBrowserRouter([
   {
     path: "/login",
     element: <LoginPage />,
+  },
+  // Link báo giá gửi khách — công khai, không qua ProtectedRoute / AppLayout
+  {
+    path: "/share/quotations/:token",
+    element: <PublicQuotationPage />,
   },
   {
     path: "/",
@@ -41,6 +50,8 @@ export const router = createBrowserRouter([
       { path: "vehicles", element: <VehicleListPage /> },
       { path: "vehicles/qr/:code", element: <VehicleQrPage /> },
       { path: "vehicles/:id", element: <VehicleDetailPage /> },
+      { path: "quotations", element: <QuotationListPage /> },
+      { path: "quotations/:id", element: <QuotationDetailPage /> },
       { path: "contracts", element: <ContractListPage /> },
       { path: "contracts/:id", element: <ContractDetailPage /> },
       { path: "customers", element: <CustomerListPage /> },
@@ -51,6 +62,7 @@ export const router = createBrowserRouter([
       { path: "notifications", element: <NotificationsPage /> },
       { path: "settings", element: <CompanySettingsPage /> },
       { path: "service-catalog", element: <ServiceCatalogPage /> },
+      { path: "quotation-templates", element: <QuotationTemplatesPage /> },
       { path: "roles", element: <RolesPermissionsPage /> },
       { path: "profile", element: <ProfilePage /> },
       { path: "audit-logs", element: <AuditLogsPage /> },

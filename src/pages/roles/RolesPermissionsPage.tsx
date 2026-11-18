@@ -280,13 +280,19 @@ export default function RolesPermissionsPage() {
     queryFn: getPermissions,
   });
 
+  const roles: Role[] = rolesData?.data ?? [];
+
+  // Mới vào trang: desktop chọn sẵn Admin (không có thì vai trò đầu tiên). Tính từ dữ liệu, không dùng effect.
+  // Mobile vẫn mở ở danh sách (mobileView = "list") nên chỉ dùng id này để nạp editor, không tô sáng thẻ.
+  const defaultRoleId = (roles.find((r) => r.name === "admin") ?? roles[0])?.id ?? null;
+  const activeRoleId = selectedRoleId ?? defaultRoleId;
+
   const { data: roleDetailData } = useQuery({
-    queryKey: QUERY_KEYS.roles.detail(selectedRoleId!),
-    queryFn: () => getRoleDetail(selectedRoleId!),
-    enabled: selectedRoleId !== null,
+    queryKey: QUERY_KEYS.roles.detail(activeRoleId!),
+    queryFn: () => getRoleDetail(activeRoleId!),
+    enabled: activeRoleId !== null,
   });
 
-  const roles: Role[] = rolesData?.data ?? [];
   const allPermissions: Permission[] = permissionsData?.data ?? [];
   const roleDetail: RoleDetail | null = roleDetailData?.data ?? null;
 
@@ -312,7 +318,7 @@ export default function RolesPermissionsPage() {
             <RoleCard
               key={role.id}
               role={role}
-              selected={selectedRoleId === role.id}
+              selected={activeRoleId === role.id}
               onClick={() => setSelectedRoleId(role.id)}
             />
           ))}

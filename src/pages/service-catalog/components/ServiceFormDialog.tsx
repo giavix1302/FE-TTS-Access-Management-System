@@ -204,6 +204,8 @@ export function ServiceFormDialog({
       refreshCatalog();
       // Tên/đơn vị/allowVehicle đều LIVE trên dòng HĐ (từ 27/10) → HĐ đang mở phải thấy giá trị mới
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
+      // Tên dịch vụ trên dòng báo giá cũng LIVE
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.quotations.all });
       toast.success("Cập nhật dịch vụ thành công");
       setPendingDisable(null);
       onOpenChange(false);

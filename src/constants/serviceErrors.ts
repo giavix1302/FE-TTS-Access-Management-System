@@ -30,6 +30,17 @@ const ERROR_MESSAGES: Record<string, string> = {
   ADDENDUM_HAS_LINE_ITEMS: "Phụ lục còn dòng dịch vụ, hãy xóa các dòng trước khi xóa phụ lục",
   AMOUNT_MISMATCH: "Tiền trước thuế + VAT lệch quá 1.000₫ so với tổng tiền",
   ADDENDUM_START_BEFORE_CONTRACT: "Ngày bắt đầu phụ lục không được trước ngày bắt đầu hợp đồng",
+  CUSTOMER_NOT_FOUND: "Không tìm thấy khách hàng",
+  CUSTOMER_INACTIVE: "Khách hàng đã ngừng hoạt động, vui lòng chọn khách hàng khác",
+  // Báo giá + mẫu báo giá (docs/bao_gia_fe.md §9)
+  QUOTATION_NOT_FOUND: "Không tìm thấy báo giá hoặc báo giá đã bị xóa",
+  QUOTATION_NUMBER_EXISTS: "Số báo giá vừa bị trùng do có người tạo cùng lúc. Vui lòng bấm Lưu lại",
+  TEMPLATE_NOT_FOUND: "Không tìm thấy mẫu báo giá, vui lòng chọn mẫu khác",
+  TEMPLATE_DELETED: "Mẫu báo giá đã bị xóa, vui lòng chọn mẫu khác",
+  TEMPLATE_NAME_EXISTS: "Tên mẫu báo giá đã tồn tại",
+  TEMPLATE_INVALID: "File mẫu không hợp lệ",
+  TEMPLATE_RENDER_FAILED: "Không sinh được file từ mẫu này, vui lòng kiểm tra lại mẫu",
+  QUOTATION_FILE_NOT_GENERATED: "Sinh file trước khi tạo link",
 };
 
 // Các mã này phụ thuộc ngữ cảnh → ưu tiên message BE

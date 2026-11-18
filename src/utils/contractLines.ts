@@ -16,6 +16,32 @@ export function formatLineCalculation(line: LineItem): string {
   return `${price} × ${line.quantity} ${line.unit}`;
 }
 
+// Số ngày của 1 đơn vị thời gian. `unit` là văn bản tự do → so theo tên đã bỏ dấu; đơn vị khác (giờ, chuyến, lần…) → không đề xuất
+const UNIT_DAYS: Record<string, number> = { ngay: 1, tuan: 7, thang: 30, nam: 365 };
+
+const foldUnit = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
+    .trim()
+    .toLowerCase();
+
+// Đề xuất "Số ngày làm" khi gán xe: thời lượng dòng × số ngày của đơn vị (1 Tháng → 30, 2 Tuần → 14, 2,1 Ngày → 3).
+// Cùng quy ước với {{thoi_gian_du_kien}} của BE (QuotationRules.ExpectedRentalDays, bao_gia_be.md §3): làm tròn LÊN,
+// dòng không có duration thì không đề xuất. Đổi quy ước phải báo BE sửa cùng lúc.
+// Chỉ là gợi ý để người dùng sửa; xe thay thế chỉ làm phần còn lại nên không dùng cho trường hợp đó.
+// Trả undefined khi không có duration hoặc đơn vị không phải thời gian.
+export function suggestWorkDays(line: Pick<LineItem, "unit" | "duration">): number | undefined {
+  if (line.duration == null) return undefined;
+  const perUnit = UNIT_DAYS[foldUnit(line.unit)];
+  if (!perUnit) return undefined;
+  // Bỏ sai số dấu phẩy động trước khi làm tròn lên (1.1 × 30 = 33.000000000000004 → phải ra 33, không phải 34)
+  const days = Math.ceil(Math.round(line.duration * perUnit * 1e6) / 1e6);
+  // BE giới hạn workDays 0–3650
+  return days >= 1 && days <= 3650 ? days : undefined;
+}
+
 // View model FE tự dựng: nối lineItems[] và vehicles[] (BE trả phẳng, tách rời) qua lineItemId
 export interface LineView extends LineItem {
   /** Mọi lần giao của dòng, sắp theo id tăng dần (BE suy ra xe thay thế theo thứ tự id) */

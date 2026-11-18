@@ -48,6 +48,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   role_permissions: "Quyền của vai trò",
   permissions: "Quyền",
   service_catalog: "Danh mục dịch vụ",
+  quotations: "Báo giá",
+  document_templates: "Mẫu báo giá",
   documents: "Tệp đính kèm",
   bank_accounts: "Tài khoản ngân hàng",
   company_settings: "Thông tin công ty",

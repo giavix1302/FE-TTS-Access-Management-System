@@ -15,6 +15,8 @@ import {
   ChevronRight,
   History,
   Contact,
+  FileSpreadsheet,
+  FileCog,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/shared/AppTooltip";
@@ -41,12 +43,24 @@ const NAV_BUSINESS: NavItem[] = [
     to: "/contacts",
     guard: (_roles, permissions) => permissions.includes("contacts.view"),
   },
+  {
+    label: "Báo giá",
+    icon: FileSpreadsheet,
+    to: "/quotations",
+    guard: (_roles, permissions) => permissions.includes("quotations.view"),
+  },
   { label: "Hợp đồng", icon: FileText, to: "/contracts" },
   {
     label: "Danh mục dịch vụ",
     icon: BookOpen,
     to: "/service-catalog",
     guard: (_roles, permissions) => permissions.includes("service_catalog.view"),
+  },
+  {
+    label: "Mẫu báo giá",
+    icon: FileCog,
+    to: "/quotation-templates",
+    guard: (_roles, permissions) => permissions.includes("quotation_templates.manage"),
   },
 ];
 

@@ -26,7 +26,7 @@ import { QUERY_KEYS } from "@/utils/queryKeys";
 import { LineItemDialog } from "./LineItemDialog";
 import { AssignVehicleDialog } from "./AssignVehicleDialog";
 import { EditDeploymentDialog } from "./EditDeploymentDialog";
-import type { ContractDetail, ContractVehicle, LineItem } from "@/types/contract.types";
+import type { Addendum, ContractDetail, ContractVehicle, LineItem } from "@/types/contract.types";
 
 const ICON_BTN = "h-8 w-8 cursor-pointer p-0";
 const SUB_LABEL = "text-[length:var(--fs-xs)] font-medium uppercase tracking-wide text-text-secondary";
@@ -456,16 +456,68 @@ function TotalsFooter({
   );
 }
 
-interface ServiceLinesTabProps {
+// Panel "Tổng giá trị" ở cột phải của card phụ lục (layout 2 cột). Header cùng chiều cao với header "Dịch vụ & xe"
+// bên trái để 2 đường kẻ ngang thẳng hàng. Tiền do BE tính — không cộng lại ở FE.
+function TotalsAside({
+  label,
+  subtotal,
+  taxAmount,
+  totalAmount,
+}: {
+  label: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+}) {
+  return (
+    <aside className="border-t border-border bg-primary-light/40 lg:border-l lg:border-t-0">
+      <div className="flex h-14 items-center border-b border-border px-5">
+        <span className="font-medium text-text-primary">Tổng giá trị</span>
+      </div>
+      <div className="space-y-1.5 px-5 py-4">
+        <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
+          <span>Cộng tiền hàng</span>
+          <span className="font-medium tabular-nums text-text-primary">{formatCurrency(subtotal)}</span>
+        </div>
+        <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
+          <span>VAT</span>
+          <span className="font-medium tabular-nums text-text-primary">{formatCurrency(taxAmount)}</span>
+        </div>
+        <div className="mt-1 border-t border-primary/20 pt-3">
+          <p className="text-[length:var(--fs-sm)] font-semibold text-text-primary">{label}</p>
+          <p className="mt-0.5 text-right text-[length:var(--fs-title)] font-bold tabular-nums text-primary">
+            {formatCurrency(totalAmount)}
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+interface ServiceLinesSectionProps {
   contract: ContractDetail;
   contractId: number;
   /** contracts.update */
   canEdit: boolean;
+  /** true = card 2 cột (lg+): trái Dịch vụ & xe, phải panel Tổng giá trị; dưới lg xếp chồng. Mặc định: tổng nằm cuối khối */
+  totalsAside?: boolean;
+  /** Có = chỉ hiện dòng của phụ lục này (tiền lấy theo phụ lục); không có = dòng HĐ gốc */
+  addendum?: Addendum;
   /** VEHICLE_HAS_INCIDENTS → dẫn sang tab Sự cố */
   onGoToIncidents?: () => void;
 }
 
-export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents }: ServiceLinesTabProps) {
+// Khối "Dịch vụ & xe" dùng chung cho tab Hợp đồng (dòng gốc) và từng phụ lục (dòng phụ lục).
+// Không có viền ngoài — nơi dùng tự bọc card. Toàn bộ thao tác dòng / xe / sửa ngày xuất nằm ở đây
+// nên dòng phụ lục có đủ UI như dòng gốc.
+export function ServiceLinesSection({
+  contract,
+  contractId,
+  canEdit,
+  totalsAside,
+  addendum,
+  onGoToIncidents,
+}: ServiceLinesSectionProps) {
   const queryClient = useQueryClient();
   const { hasPermission } = usePermission();
 
@@ -500,11 +552,14 @@ export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents
     [incidentsRes],
   );
 
-  // lineItems gồm cả dòng gốc lẫn dòng phụ lục → mục này chỉ hiện dòng HĐ gốc (dòng phụ lục xem ở tab Phụ lục)
-  const baseLines = useMemo(
-    () => splitLinesByAddendum(buildLineViews(contract.lineItems, contract.vehicles)).base,
-    [contract.lineItems, contract.vehicles],
-  );
+  // lineItems gồm cả dòng gốc lẫn dòng phụ lục → tách theo addendumId
+  const addendumId = addendum?.id;
+  const baseLines = useMemo(() => {
+    const { base, byAddendum } = splitLinesByAddendum(buildLineViews(contract.lineItems, contract.vehicles));
+    return addendumId != null ? (byAddendum.get(addendumId) ?? []) : base;
+  }, [contract.lineItems, contract.vehicles, addendumId]);
+  // Tiền do BE tính: HĐ gốc chỉ cộng dòng gốc, phụ lục tự tính từ dòng của nó
+  const totals = addendum ?? contract;
 
   const unreturned = contract.vehicles.filter((v) => !v.returnDate);
 
@@ -585,67 +640,98 @@ export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents
     </div>
   );
 
+  // Layout 2 cột chỉ khi có dòng (chưa có dòng thì không có tổng để hiện)
+  const split = !!totalsAside && baseLines.length > 0;
+
   return (
-    <div className="space-y-4">
-      {/* ── Dòng HĐ gốc ── */}
-      <div className="overflow-hidden rounded-lg border border-border bg-bg-card">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
-          <span className="font-medium text-text-primary">
-            Dịch vụ & xe
-            {baseLines.length > 0 && (
-              <span className="font-normal text-text-secondary"> ({baseLines.length} dòng)</span>
+    <>
+      <div className={cn(split && "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]")}>
+        <div className="min-w-0">
+          {/* h-14 cố định khi 2 cột để thẳng hàng với header "Tổng giá trị" */}
+          <div
+            className={cn(
+              "flex items-center justify-between gap-3 border-b border-border px-5",
+              split ? "h-14" : "py-3",
             )}
-          </span>
-          {canAddService && (
-            <Button variant="outline" size="sm" onClick={() => openAddLine()} className="cursor-pointer">
-              <Plus size={14} />
-              Thêm dịch vụ
-            </Button>
+          >
+            <span className="font-medium text-text-primary">
+              Dịch vụ & xe
+              {baseLines.length > 0 && <span className="font-normal text-text-secondary"> ({baseLines.length} dòng)</span>}
+            </span>
+            {canAddService && (
+              <Button variant="outline" size="sm" onClick={() => openAddLine()} className="cursor-pointer">
+                <Plus size={14} />
+                Thêm dịch vụ
+              </Button>
+            )}
+          </div>
+
+          {/* Thông báo HĐ đã đóng chỉ ở tab Hợp đồng, không lặp lại ở từng phụ lục */}
+          {canEdit && !isActive && !addendum && (
+            <div className="flex gap-2 border-b border-border bg-warning-light px-5 py-2.5 text-[length:var(--fs-sm)] text-warning">
+              <Info size={14} className="mt-0.5 shrink-0" />
+              <p>
+                Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được ngày xuất
+                bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe.
+                {unreturned.length > 0 &&
+                  ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
+              </p>
+            </div>
+          )}
+
+          {baseLines.length === 0 ? (
+            addendum ? (
+              <p className="px-5 py-4 text-[length:var(--fs-sm)] text-text-secondary">
+                Phụ lục chưa có dịch vụ
+                {canAddService
+                  ? ". Bấm “Thêm dịch vụ” để lập dòng và gán xe."
+                  : canWriteLines
+                    ? ". Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
+                    : "."}
+              </p>
+            ) : (
+              <EmptyState
+                title="Chưa có dịch vụ nào"
+                description={
+                  canAddService
+                    ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
+                    : canWriteLines
+                      ? "Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
+                      : undefined
+                }
+                action={
+                  canAddService ? (
+                    <Button size="sm" onClick={() => openAddLine()} className="cursor-pointer">
+                      <Plus size={14} />
+                      Thêm dịch vụ
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
+          ) : (
+            <>
+              {renderLines(baseLines)}
+              {/* Tổng tiền do BE tính — không cộng lại ở FE */}
+              {!split && (
+                <TotalsFooter
+                  label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
+                  subtotal={totals.subtotal}
+                  taxAmount={totals.taxAmount}
+                  totalAmount={totals.totalAmount}
+                />
+              )}
+            </>
           )}
         </div>
 
-        {canEdit && !isActive && (
-          <div className="flex gap-2 border-b border-border bg-warning-light px-5 py-2.5 text-[length:var(--fs-sm)] text-warning">
-            <Info size={14} className="mt-0.5 shrink-0" />
-            <p>
-              Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được ngày xuất
-              bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe.
-              {unreturned.length > 0 &&
-                ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
-            </p>
-          </div>
-        )}
-
-        {baseLines.length === 0 ? (
-          <EmptyState
-            title="Chưa có dịch vụ nào"
-            description={
-              canAddService
-                ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
-                : canWriteLines
-                  ? "Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
-                  : undefined
-            }
-            action={
-              canAddService ? (
-                <Button size="sm" onClick={() => openAddLine()} className="cursor-pointer">
-                  <Plus size={14} />
-                  Thêm dịch vụ
-                </Button>
-              ) : undefined
-            }
+        {split && (
+          <TotalsAside
+            label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
+            subtotal={totals.subtotal}
+            taxAmount={totals.taxAmount}
+            totalAmount={totals.totalAmount}
           />
-        ) : (
-          <>
-            {renderLines(baseLines)}
-            {/* Tổng tiền do BE tính, chỉ gồm dòng HĐ gốc — không cộng lại ở FE */}
-            <TotalsFooter
-              label="Tổng cộng"
-              subtotal={contract.subtotal}
-              taxAmount={contract.taxAmount}
-              totalAmount={contract.totalAmount}
-            />
-          </>
         )}
       </div>
 
@@ -656,6 +742,7 @@ export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents
           if (!v) setEditingLine(undefined);
         }}
         contractId={contractId}
+        addendum={addendum}
         editItem={editingLine}
       />
 
@@ -686,7 +773,7 @@ export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents
         title="Xóa dòng dịch vụ"
         description={
           deletingLine
-            ? `Xác nhận xóa dòng “${deletingLine.service.name}”? Tổng tiền hợp đồng sẽ được tính lại.`
+            ? `Xác nhận xóa dòng “${deletingLine.service.name}”? ${addendum ? "Tổng tiền phụ lục" : "Tổng tiền hợp đồng"} sẽ được tính lại.`
             : undefined
         }
         variant="danger"
@@ -711,6 +798,15 @@ export function ServiceLinesTab({ contract, contractId, canEdit, onGoToIncidents
         loading={removeVehicleMutation.isPending}
         onConfirm={() => removingCv && removeVehicleMutation.mutate(removingCv.id)}
       />
+    </>
+  );
+}
+
+// Tab Hợp đồng: khối dịch vụ & xe của HĐ gốc trong 1 card
+export function ServiceLinesTab(props: Omit<ServiceLinesSectionProps, "addendum">) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-bg-card">
+      <ServiceLinesSection {...props} />
     </div>
   );
 }

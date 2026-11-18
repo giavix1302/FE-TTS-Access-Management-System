@@ -10,7 +10,19 @@ const ACCEPTED_TYPES: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
 }
 
-const ACCEPT_STRING = Object.keys(ACCEPTED_TYPES).join(",")
+// Một số máy Windows không cài Office trả file.type = "" cho .docx/.xlsx → khi type rỗng thì xét theo đuôi file
+const EXTENSION_MIME: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+const resolveMimeType = (file: File): string =>
+  file.type || EXTENSION_MIME[file.name.split(".").pop()?.toLowerCase() ?? ""] || ""
+
 const MAX_SIZE_MB = 20
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024
 
@@ -20,6 +32,10 @@ interface FileUploadProps {
   label?: string
   disabled?: boolean
   className?: string
+  /** MIME → nhãn hiển thị. Mặc định PDF/JPEG/PNG/DOCX/XLSX; mẫu báo giá chỉ nhận DOCX */
+  acceptedTypes?: Record<string, string>
+  /** Chuỗi `accept` của input (vd ".docx") — mặc định lấy theo acceptedTypes */
+  accept?: string
 }
 
 export function FileUpload({
@@ -28,14 +44,18 @@ export function FileUpload({
   label = "Kéo thả hoặc nhấp để chọn file",
   disabled = false,
   className,
+  acceptedTypes = ACCEPTED_TYPES,
+  accept,
 }: FileUploadProps) {
+  const acceptString = accept ?? Object.keys(acceptedTypes).join(",")
+  const typeLabels = Object.values(acceptedTypes).join(", ")
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function validate(file: File): string | null {
-    if (!ACCEPTED_TYPES[file.type]) {
-      return `Định dạng không hỗ trợ. Chấp nhận: ${Object.values(ACCEPTED_TYPES).join(", ")}`
+    if (!acceptedTypes[resolveMimeType(file)]) {
+      return `Định dạng không hỗ trợ. Chấp nhận: ${typeLabels}`
     }
     if (file.size > MAX_SIZE_BYTES) {
       return `File quá lớn. Tối đa ${MAX_SIZE_MB}MB`
@@ -132,7 +152,7 @@ export function FileUpload({
           />
           <p className="text-[15px] text-[#5A5A66] text-center">{label}</p>
           <p className="text-[13px] text-[#718096]">
-            PDF, JPEG, PNG, DOCX, XLSX — tối đa {MAX_SIZE_MB}MB
+            {typeLabels} — tối đa {MAX_SIZE_MB}MB
           </p>
         </div>
       )}
@@ -147,7 +167,7 @@ export function FileUpload({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT_STRING}
+        accept={acceptString}
         className="hidden"
         onChange={handleInputChange}
         disabled={disabled}

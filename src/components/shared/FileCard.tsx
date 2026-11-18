@@ -123,19 +123,22 @@ function getOfficeViewerUrl(url: string) {
   return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`;
 }
 
-function PreviewModal({
+/** Modal xem trước file (PDF / ảnh / Office Online Viewer). Dùng riêng khi cần tự mở preview,
+ *  vd. chi tiết báo giá mở ngay file vừa sinh. `fileType` bỏ trống → đoán theo đuôi `fileName` */
+export function PreviewModal({
   open,
   onClose,
-  fileType,
+  fileType: fileTypeProp,
   url,
   fileName,
 }: {
   open: boolean;
   onClose: () => void;
-  fileType: FileType;
+  fileType?: FileType;
   url: string;
   fileName: string;
 }) {
+  const fileType = fileTypeProp ?? detectFileType(fileName, url);
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 

@@ -3,9 +3,10 @@ import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { applyApiErrors, getApiError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { CreateContractLineItemInput, ExtractedLineItem } from "@/types/contract.types";
+import type { QuotationLineInput, QuotationLineItem } from "@/types/quotation.types";
 
-// Nháp dòng dịch vụ + xe, dùng chung cho form Tạo hợp đồng và form Thêm phụ lục
-// (cả hai gửi `lineItems[]` cùng dạng, BE trả cùng mã lỗi + field `lineItems[i]...`).
+// Nháp dòng dịch vụ + xe, dùng chung cho form Tạo hợp đồng, form Thêm phụ lục và form Soạn/Sửa báo giá
+// (cùng gửi `lineItems[]`, BE trả cùng mã lỗi + field `lineItems[i]...`; báo giá không có xe).
 // Phần giao diện: pages/contracts/components/DraftLineItems.tsx
 
 export interface VehicleDraft {
@@ -16,6 +17,8 @@ export interface VehicleDraft {
 
 export interface LineItemDraft {
   _key: string; // local unique key
+  /** Dòng đã lưu (chỉ dùng khi sửa báo giá — PUT gửi kèm id để BE sửa thay vì thêm mới) */
+  id?: number;
   service_id: number | null;
   service_name: string;
   unit: string;
@@ -124,6 +127,39 @@ export function buildLineItemsPayload(lines: LineItemDraft[]): CreateContractLin
         }
       : {}),
   }));
+}
+
+/** Nháp → `lineItems[]` của POST/PUT /quotations — không có xe, giữ `id` của dòng đã lưu */
+export function buildQuotationLinesPayload(lines: LineItemDraft[]): QuotationLineInput[] {
+  return lines.map((li, index) => ({
+    ...(li.id != null ? { id: li.id } : {}),
+    serviceId: li.service_id!,
+    unitPrice: li.unit_price!,
+    quantity: li.quantity!,
+    unit: li.unit,
+    ...(li.duration != null ? { duration: li.duration } : {}),
+    sortOrder: index,
+    ...(li.note.trim() ? { note: li.note.trim() } : {}),
+  }));
+}
+
+/** Dòng của báo giá đã lưu → nháp để điền form Sửa báo giá (theo sortOrder) */
+export function draftsFromQuotationLines(items: QuotationLineItem[]): LineItemDraft[] {
+  return [...items]
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    .map((item) => ({
+      _key: crypto.randomUUID(),
+      id: item.id,
+      service_id: item.service.id,
+      service_name: item.service.name,
+      unit: item.unit,
+      allow_vehicle: item.service.allowVehicle,
+      unit_price: item.unitPrice,
+      quantity: item.quantity,
+      duration: item.duration,
+      vehicles: [],
+      note: item.note ?? "",
+    }));
 }
 
 /**

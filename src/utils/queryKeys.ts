@@ -53,4 +53,16 @@ export const QUERY_KEYS = {
     all: ["audit-logs"] as const,
     detail: (id: number) => ["audit-logs", id] as const,
   },
+  quotations: {
+    all: ["quotations"] as const,
+    lists: () => ["quotations", "list"] as const,
+    list: (params: object) => ["quotations", "list", params] as const,
+    detail: (id: number) => ["quotations", "detail", id] as const,
+  },
+  quotationTemplates: {
+    all: ["quotation-templates"] as const,
+    list: () => ["quotation-templates", "list"] as const,
+    variables: () => ["quotation-templates", "variables"] as const,
+  },
+  publicQuotation: (token: string) => ["public-quotation", token] as const,
 };

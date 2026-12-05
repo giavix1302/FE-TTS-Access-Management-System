@@ -1,6 +1,6 @@
 import { createBrowserRouter } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
-import ProtectedRoute from "./ProtectedRoute";
+import ProtectedRoute from "@/router/ProtectedRoute";
 
 // Pages
 import LoginPage from "@/pages/auth/LoginPage";
@@ -21,6 +21,7 @@ import ServiceCatalogPage from "@/pages/service-catalog/ServiceCatalogPage";
 import RolesPermissionsPage from "@/pages/roles/RolesPermissionsPage";
 import ProfilePage from "@/pages/profile/ProfilePage";
 import AuditLogsPage from "@/pages/audit-logs/AuditLogsPage";
+import AiUsagePage from "@/pages/ai-usage/AiUsagePage";
 import QuotationListPage from "@/pages/quotations/QuotationListPage";
 import QuotationDetailPage from "@/pages/quotations/QuotationDetailPage";
 import QuotationTemplatesPage from "@/pages/quotation-templates/QuotationTemplatesPage";
@@ -66,6 +67,7 @@ export const router = createBrowserRouter([
       { path: "roles", element: <RolesPermissionsPage /> },
       { path: "profile", element: <ProfilePage /> },
       { path: "audit-logs", element: <AuditLogsPage /> },
+      { path: "ai-usage", element: <AiUsagePage /> },
       { path: "analytics", element: <ComingSoonPage title="Thống kê" description="Trang thống kê tổng quan doanh thu, xe và hợp đồng đang được phát triển." /> },
       { path: "reports", element: <ComingSoonPage title="Xuất báo cáo" description="Tính năng xuất báo cáo Excel / PDF theo kỳ đang được phát triển." /> },
       { path: "*", element: <NotFoundPage /> },

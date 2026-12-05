@@ -28,7 +28,7 @@ import {
 } from "@/components/shared/MobileSheet";
 import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
 import { CustomerPicker, type CustomerOption } from "@/pages/contracts/components/CustomerPicker";
-import { getCustomers } from "@/api/customers.api";
+import { CreateCustomerModal } from "@/pages/contracts/components/CreateCustomerModal";
 import { getQuotationTemplates } from "@/api/quotation-templates.api";
 import { createQuotation, updateQuotation } from "@/api/quotations.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
@@ -76,6 +76,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
   const queryClient = useQueryClient();
   const { hasPermission } = usePermission();
   const canManageTemplates = hasPermission("quotation_templates.manage");
+  const canCreateCustomer = hasPermission("customers.create");
   const isEdit = !!quotation;
   const title = isEdit ? "Sửa báo giá" : "Soạn báo giá";
 
@@ -83,6 +84,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
     quotation ? draftsFromQuotationLines(quotation.lineItems) : [],
   );
   const [lineErrors, setLineErrors] = useState<LineErrors>({});
+  const [showCreateCustomer, setShowCreateCustomer] = useState(false);
 
   const { data: templatesRes, isLoading: templatesLoading } = useQuery({
     queryKey: QUERY_KEYS.quotationTemplates.list(),
@@ -94,25 +96,15 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
   const autoTemplateId = templates.length === 1 ? templates[0].id : undefined;
   const noTemplate = !isEdit && !!templatesRes && templates.length === 0;
 
-  // Cùng key với picker KH của form Tạo HĐ → dùng chung cache
-  const { data: customersRes } = useQuery({
-    queryKey: [...QUERY_KEYS.customers.all, { forContract: true }],
-    queryFn: () => getCustomers({ is_active: true, page_size: 100 }),
-    enabled: open,
-    staleTime: 60 * 1000,
-  });
-  const activeCustomers: CustomerOption[] = customersRes?.data ?? [];
-  // Sửa báo giá của KH đã ngừng hoạt động → vẫn hiện tên KH hiện tại (không sửa mảng trong cache)
-  const customerOptions: CustomerOption[] =
-    quotation && !activeCustomers.some((c) => c.id === quotation.customer.id)
-      ? [quotation.customer, ...activeCustomers]
-      : activeCustomers;
+  // Sửa báo giá của KH đã ngừng hoạt động → picker vẫn hiện tên KH hiện tại dù không nằm trong danh sách đang hoạt động
+  const customerFallback: CustomerOption[] | undefined = quotation ? [quotation.customer] : undefined;
 
   const {
     register,
     handleSubmit,
     control,
     setError,
+    setValue,
     clearErrors,
     watch,
     formState: { errors },
@@ -239,7 +231,8 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
         // Desktop: 1 cột rộng, thân cuộn riêng để nút Lưu luôn thấy.
         // `!` bắt buộc: tailwind-merge không gộp `sm:max-h-none` (mặc định của MobileSheetContent) với giá trị tùy ý
         // → thiếu `!` thì dialog không bị giới hạn chiều cao, không cuộn được
-        className="sm:max-w-4xl sm:!max-h-[90dvh] sm:!overflow-hidden sm:p-0 sm:gap-0 sm:flex sm:flex-col"
+        // `sm:h-[..]` cố định chiều cao (không phụ thuộc nội dung) để dropdown chọn KH không bị thân cuộn cắt
+        className="sm:max-w-4xl sm:h-[min(42rem,90dvh)] sm:!max-h-[90dvh] sm:!overflow-hidden sm:p-0 sm:gap-0 sm:flex sm:flex-col"
       >
         <MobileSheetFullscreenHeader title={title} />
         <MobileSheetHeader className="hidden sm:flex sm:border-b sm:border-border sm:px-6 sm:py-4">
@@ -315,7 +308,8 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
                       clearErrors("customerId");
                     }}
                     error={errors.customerId?.message}
-                    options={customerOptions}
+                    onOpenCreateModal={canCreateCustomer ? () => setShowCreateCustomer(true) : undefined}
+                    fallbackOptions={customerFallback}
                   />
                 )}
               />
@@ -352,6 +346,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
               setLineErrors={setLineErrors}
               enabled={open}
               withVehicles={false}
+              prefillNoteFromDescription
               title="Dịch vụ"
               emptyHint="Thêm ít nhất 1 dịch vụ"
               totalLabel="Tạm tính (chưa VAT)"
@@ -365,7 +360,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
             )}
           </MobileSheetBody>
 
-          <MobileSheetFooter className="sm:border-t sm:border-border sm:px-6 sm:py-4">
+          <MobileSheetFooter className="sm:[form>&]:mt-0 sm:border-t sm:border-border sm:px-6 sm:py-4">
             <Button
               type="button"
               variant="outline"
@@ -387,6 +382,18 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
             </Button>
           </MobileSheetFooter>
         </form>
+
+        {showCreateCustomer && (
+          <CreateCustomerModal
+            onClose={() => setShowCreateCustomer(false)}
+            onCreated={(id) => {
+              // Chọn sẵn KH vừa tạo; danh sách KH được CreateCustomerModal invalidate nên tự tải lại
+              setValue("customerId", id, { shouldDirty: true });
+              clearErrors("customerId");
+              setShowCreateCustomer(false);
+            }}
+          />
+        )}
       </MobileSheetContent>
     </MobileSheetDialog>
   );

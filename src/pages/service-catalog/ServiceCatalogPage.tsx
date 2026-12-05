@@ -1,24 +1,21 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ColumnDef } from "@tanstack/react-table";
+import { type ColumnDef, type PaginationState } from "@tanstack/react-table";
 import { toast } from "sonner";
-import { BookOpen, Eye, EyeOff, Pencil, Plus, ShieldOff, Truck } from "lucide-react";
-import {
-  getServiceCatalog,
-  activateServiceCatalog,
-  deactivateServiceCatalog,
-} from "@/api/service-catalog.api";
+import { BookOpen, Clock, Pencil, Plus, RefreshCw, ShieldOff, Trash2, Truck } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getServiceCatalog, deleteServiceCatalog } from "@/api/service-catalog.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { getApiError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { matchesSearch, sortServices } from "@/utils/serviceCatalog";
-import { cn } from "@/lib/utils";
 import { usePermission } from "@/hooks/usePermission";
+import { useDebounce } from "@/hooks/useDebounce";
 import { DataTable } from "@/components/shared/DataTable";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { FilterToolbar } from "@/components/shared/FilterToolbar";
+import { Pagination } from "@/components/shared/Pagination";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -30,9 +27,8 @@ import {
 } from "@/components/ui/select";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import type { ServiceCatalogItem } from "@/types/serviceCatalog.types";
-import { ServiceFormDialog } from "./components/ServiceFormDialog";
+import { ServiceFormDialog } from "@/pages/service-catalog/components/ServiceFormDialog";
 
-type FilterTab = "all" | "active" | "inactive";
 type VehicleFilter = "all" | "yes" | "no";
 
 const VEHICLE_FILTER_LABELS: Record<VehicleFilter, string> = {
@@ -41,41 +37,38 @@ const VEHICLE_FILTER_LABELS: Record<VehicleFilter, string> = {
   no: "Không gán xe",
 };
 
-const FILTER_LABELS: Record<FilterTab, string> = {
-  active: "Đang dùng",
-  inactive: "Đã ẩn",
-  all: "Tất cả",
-};
+// Cờ của dịch vụ (allowVehicle / allowDuration). Bảng: tiêu đề cột đã nói ý nghĩa → chỉ "Có" (chip màu) / "Không" (chữ xám).
+// Thẻ mobile không có tiêu đề cột → truyền `label` đầy đủ ("Gán xe" / "Không gán xe"…)
+const FLAG_STYLES = {
+  vehicle: { icon: Truck, className: "bg-primary-light text-primary" },
+  duration: { icon: Clock, className: "bg-success-light text-success" },
+} as const;
 
-function ActiveBadge({ isActive }: { isActive: boolean }) {
-  return isActive ? (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success-light px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium text-success">
-      <span className="h-1.5 w-1.5 rounded-full bg-success" />
-      Đang dùng
-    </span>
-  ) : (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-bg-page px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium text-text-secondary">
-      <span className="h-1.5 w-1.5 rounded-full bg-text-secondary" />
-      Đã ẩn
-    </span>
-  );
-}
-
-// Badge “Có xe” khi allowVehicle = true; false thì để trống
-function VehicleBadge({ allowVehicle }: { allowVehicle: boolean }) {
-  if (!allowVehicle) return null;
+function FlagChip({
+  kind,
+  on,
+  label,
+}: {
+  kind: keyof typeof FLAG_STYLES;
+  on: boolean;
+  label?: { on: string; off: string };
+}) {
+  if (!on) {
+    return <span className="text-[length:var(--fs-sm)] text-text-secondary">{label?.off ?? "Không"}</span>;
+  }
+  const { icon: Icon, className } = FLAG_STYLES[kind];
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-light px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium text-primary">
-      <Truck size={12} />
-      Có xe
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium",
+        className,
+      )}
+    >
+      <Icon size={12} />
+      {label?.on ?? "Có"}
     </span>
   );
 }
-
-const toggleButtonClass = (isActive: boolean) =>
-  isActive
-    ? "hover:bg-error hover:text-white"
-    : "hover:bg-primary-light hover:text-primary";
 
 export default function ServiceCatalogPage() {
   const queryClient = useQueryClient();
@@ -83,55 +76,55 @@ export default function ServiceCatalogPage() {
   const canView = hasPermission("service_catalog.view");
   const canCreate = hasPermission("service_catalog.create");
   const canUpdate = hasPermission("service_catalog.update");
-  // Ẩn/hiện dùng quyền `delete`, KHÔNG phải `update`
-  const canToggle = hasPermission("service_catalog.delete");
+  // `service_catalog.delete` = "Xóa dịch vụ" (xóa mềm, không khôi phục)
+  const canDelete = hasPermission("service_catalog.delete");
 
-  const [filterTab, setFilterTab] = useState<FilterTab>("active");
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>("all");
   const [search, setSearch] = useState("");
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ServiceCatalogItem | null>(null);
-  const [confirmToggle, setConfirmToggle] = useState<ServiceCatalogItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ServiceCatalogItem | null>(null);
 
-  const { data: servicesRes, isLoading } = useQuery({
-    queryKey: QUERY_KEYS.serviceCatalog.all,
-    queryFn: getServiceCatalog,
+  const debouncedSearch = useDebounce(search, 300);
+  const resetPage = () => setPagination((p) => ({ ...p, pageIndex: 0 }));
+
+  // Tìm (không phân biệt hoa/thường + dấu), lọc gán xe, phân trang đều do BE xử lý
+  const listParams = {
+    search: debouncedSearch.trim() || undefined,
+    allow_vehicle: vehicleFilter === "all" ? undefined : vehicleFilter === "yes",
+    page: pagination.pageIndex + 1,
+    page_size: pagination.pageSize,
+  };
+
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    queryKey: QUERY_KEYS.serviceCatalog.list(listParams),
+    queryFn: () => getServiceCatalog(listParams),
     enabled: canView,
   });
 
-  const services = useMemo(() => sortServices(servicesRes?.data ?? []), [servicesRes]);
+  const services = data?.data ?? [];
+  const meta = data?.meta;
 
-  const counts = useMemo(() => {
-    const active = services.filter((s) => s.isActive).length;
-    return { all: services.length, active, inactive: services.length - active };
-  }, [services]);
-
-  const filtered = useMemo(
-    () =>
-      services.filter((s) => {
-        if (filterTab === "active" && !s.isActive) return false;
-        if (filterTab === "inactive" && s.isActive) return false;
-        if (vehicleFilter === "yes" && !s.allowVehicle) return false;
-        if (vehicleFilter === "no" && s.allowVehicle) return false;
-        return matchesSearch(s.name, search);
-      }),
-    [services, filterTab, vehicleFilter, search],
-  );
-
-  const toggleMutation = useMutation({
-    mutationFn: (item: ServiceCatalogItem) =>
-      item.isActive ? deactivateServiceCatalog(item.id) : activateServiceCatalog(item.id),
-    onSuccess: (_data, item) => {
+  const deleteMutation = useMutation({
+    mutationFn: (item: ServiceCatalogItem) => deleteServiceCatalog(item.id),
+    onSuccess: () => {
+      // Prefix `serviceCatalog.all` gồm cả list lẫn ô chọn dịch vụ. Dòng HĐ / báo giá cũ giữ nguyên dịch vụ
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.serviceCatalog.all });
-      toast.success(item.isActive ? "Đã ẩn dịch vụ" : "Đã hiện dịch vụ");
-      setConfirmToggle(null);
+      toast.success("Đã xóa dịch vụ");
+      setConfirmDelete(null);
+      // Xóa hết dịch vụ của trang cuối → lùi 1 trang, tránh hiện trang trống
+      if (services.length === 1 && pagination.pageIndex > 0) {
+        setPagination((p) => ({ ...p, pageIndex: p.pageIndex - 1 }));
+      }
     },
     onError: (err) => {
       toast.error(getServiceErrorMessage(err));
+      // Đã bị người khác xóa → danh sách trên màn hình đã cũ
       if (getApiError(err).code === "SERVICE_NOT_FOUND") {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.serviceCatalog.all });
       }
-      setConfirmToggle(null);
+      setConfirmDelete(null);
     },
   });
 
@@ -157,44 +150,50 @@ export default function ServiceCatalogPage() {
     );
   }
 
-  const showActions = canUpdate || canToggle;
-  const hasFilter = filterTab !== "all" || vehicleFilter !== "all" || search.trim() !== "";
+  const showActions = canUpdate || canDelete;
+  const hasFilter = vehicleFilter !== "all" || search.trim() !== "";
 
   const columns: ColumnDef<ServiceCatalogItem>[] = [
     {
       accessorKey: "name",
       header: "Tên dịch vụ",
+      size: 280,
       cell: ({ row }) => (
-        <span
-          className={cn("font-medium text-text-primary", !row.original.isActive && "opacity-50")}
-        >
-          {row.original.name}
-        </span>
+        <AppTooltip content={row.original.name} onlyWhenTruncated>
+          <span className="block truncate font-medium text-text-primary">{row.original.name}</span>
+        </AppTooltip>
       ),
+    },
+    {
+      accessorKey: "description",
+      header: "Mô tả",
+      cell: ({ row }) =>
+        row.original.description ? (
+          <AppTooltip content={row.original.description} onlyWhenTruncated>
+            <span className="block truncate text-text-secondary">{row.original.description}</span>
+          </AppTooltip>
+        ) : (
+          <span className="text-text-secondary">—</span>
+        ),
     },
     {
       accessorKey: "units",
       header: "Đơn vị",
       cell: ({ row }) => (
-        <span
-          className={cn(
-            "rounded-md bg-bg-page px-2 py-0.5 text-[length:var(--fs-sm)] text-text-secondary",
-            !row.original.isActive && "opacity-50",
-          )}
-        >
+        <span className="rounded-md bg-bg-page px-2 py-0.5 text-[length:var(--fs-sm)] text-text-secondary">
           {row.original.units.join(", ")}
         </span>
       ),
     },
     {
-      accessorKey: "isActive",
-      header: "Trạng thái",
-      cell: ({ row }) => <ActiveBadge isActive={row.original.isActive} />,
-    },
-    {
       accessorKey: "allowVehicle",
       header: "Gán xe",
-      cell: ({ row }) => <VehicleBadge allowVehicle={row.original.allowVehicle} />,
+      cell: ({ row }) => <FlagChip kind="vehicle" on={row.original.allowVehicle} />,
+    },
+    {
+      accessorKey: "allowDuration",
+      header: "Thời gian",
+      cell: ({ row }) => <FlagChip kind="duration" on={row.original.allowDuration} />,
     },
     ...(showActions
       ? [
@@ -208,6 +207,7 @@ export default function ServiceCatalogPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label="Chỉnh sửa dịch vụ"
                       className="h-8 w-8 cursor-pointer p-0 text-text-secondary hover:bg-primary-light hover:text-primary"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -218,21 +218,19 @@ export default function ServiceCatalogPage() {
                     </Button>
                   </AppTooltip>
                 )}
-                {canToggle && (
-                  <AppTooltip content={row.original.isActive ? "Ẩn dịch vụ" : "Hiện dịch vụ"}>
+                {canDelete && (
+                  <AppTooltip content="Xóa dịch vụ">
                     <Button
                       variant="ghost"
                       size="sm"
-                      className={cn(
-                        "h-8 w-8 cursor-pointer p-0 text-text-secondary",
-                        toggleButtonClass(row.original.isActive),
-                      )}
+                      aria-label="Xóa dịch vụ"
+                      className="h-8 w-8 cursor-pointer p-0 text-text-secondary hover:bg-error hover:text-white"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setConfirmToggle(row.original);
+                        setConfirmDelete(row.original);
                       }}
                     >
-                      {row.original.isActive ? <EyeOff size={14} /> : <Eye size={14} />}
+                      <Trash2 size={14} />
                     </Button>
                   </AppTooltip>
                 )}
@@ -250,52 +248,63 @@ export default function ServiceCatalogPage() {
     </Button>
   ) : undefined;
 
-  // Danh mục rỗng hẳn (mới triển khai) khác với "bộ lọc không có kết quả"
-  const emptyTitle = services.length === 0 ? "Chưa có dịch vụ nào" : "Không tìm thấy dịch vụ";
-  const emptyDescription =
-    services.length === 0
+  const retryButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      className="cursor-pointer"
+      disabled={isFetching}
+      onClick={() => refetch()}
+    >
+      <RefreshCw className={`mr-1 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+      Thử lại
+    </Button>
+  );
+
+  // Danh mục rỗng hẳn (mới triển khai) khác với "bộ lọc không có kết quả"; lỗi tải khác cả hai
+  const catalogEmpty = !isError && !hasFilter && meta?.total === 0;
+  const emptyTitle = isError
+    ? "Không tải được danh mục dịch vụ"
+    : catalogEmpty
+      ? "Chưa có dịch vụ nào"
+      : "Không tìm thấy dịch vụ";
+  const emptyDescription = isError
+    ? "Đã có lỗi khi tải dữ liệu, vui lòng thử lại"
+    : catalogEmpty
       ? canCreate
         ? "Cần thêm dịch vụ vào danh mục trước khi lập hợp đồng đầu tiên."
         : "Liên hệ quản lý để thêm dịch vụ vào danh mục."
       : hasFilter
-        ? "Thử đổi từ khóa hoặc bộ lọc trạng thái"
+        ? "Thử đổi từ khóa hoặc bộ lọc gán xe"
         : undefined;
+  const emptyAction = isError ? retryButton : catalogEmpty ? addButton : undefined;
 
   return (
     <div className="flex flex-col gap-[var(--sp-section)]">
       <PageHeader title="Danh mục dịch vụ" actions={addButton} />
 
-      {/* Tìm kiếm + bộ lọc (trạng thái, gán xe) — lọc phía FE trên mảng đã tải */}
+      {/* Tìm kiếm + bộ lọc gán xe — BE xử lý, đổi điều kiện thì về trang 1 */}
       <FilterToolbar
         search={search}
-        onSearchChange={setSearch}
+        onSearchChange={(value) => {
+          setSearch(value);
+          resetPage();
+        }}
         searchPlaceholder="Tìm theo tên dịch vụ..."
-        activeFilterCount={(filterTab !== "all" ? 1 : 0) + (vehicleFilter !== "all" ? 1 : 0)}
+        activeFilterCount={vehicleFilter !== "all" ? 1 : 0}
         onClearFilters={() => {
-          setFilterTab("all");
           setVehicleFilter("all");
+          resetPage();
         }}
       >
-        <div className="space-y-1">
-          <Label>Trạng thái</Label>
-          <Select value={filterTab} onValueChange={(v) => setFilterTab(v as FilterTab)}>
-            <SelectTrigger className="cursor-pointer">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(FILTER_LABELS) as FilterTab[]).map((tab) => (
-                <SelectItem key={tab} value={tab}>
-                  {FILTER_LABELS[tab]} ({counts[tab]})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
         <div className="space-y-1">
           <Label>Gán xe</Label>
           <Select
             value={vehicleFilter}
-            onValueChange={(v) => setVehicleFilter(v as VehicleFilter)}
+            onValueChange={(v) => {
+              setVehicleFilter(v as VehicleFilter);
+              resetPage();
+            }}
           >
             <SelectTrigger className="cursor-pointer">
               <SelectValue />
@@ -311,15 +320,20 @@ export default function ServiceCatalogPage() {
         </div>
       </FilterToolbar>
 
+      {/* Cùng kiểu card bao ngoài với danh sách hợp đồng / xe */}
+      <div className="rounded-lg border border-border bg-bg-card p-3 shadow-card">
       {/* Desktop table */}
       <div className="hidden sm:block">
         <DataTable
           columns={columns}
-          data={filtered}
+          data={services}
           loading={isLoading}
+          pagination={pagination}
+          pageCount={meta?.totalPages ?? 1}
+          onPaginationChange={setPagination}
           emptyTitle={emptyTitle}
           emptyDescription={emptyDescription}
-          emptyAction={services.length === 0 ? addButton : undefined}
+          emptyAction={emptyAction}
         />
       </div>
 
@@ -329,8 +343,8 @@ export default function ServiceCatalogPage() {
           Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="h-[88px] animate-pulse rounded-xl bg-border" />
           ))
-        ) : filtered.length === 0 ? (
-          <div className="rounded-xl bg-bg-card p-8 text-center">
+        ) : services.length === 0 ? (
+          <div className="rounded-xl border border-border bg-bg-card p-8 text-center">
             <BookOpen size={28} className="mx-auto mb-2 text-text-disabled" />
             <p className="text-[length:var(--fs-base)] font-medium text-text-primary">
               {emptyTitle}
@@ -340,70 +354,77 @@ export default function ServiceCatalogPage() {
                 {emptyDescription}
               </p>
             )}
-            {services.length === 0 && addButton && <div className="mt-3">{addButton}</div>}
+            {emptyAction && <div className="mt-3">{emptyAction}</div>}
           </div>
         ) : (
-          filtered.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-2 rounded-xl bg-bg-card p-4 shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span
-                  className={cn(
-                    "text-[length:var(--fs-base)] font-medium leading-snug text-text-primary",
-                    !item.isActive && "opacity-50",
-                  )}
-                >
+          <>
+            {services.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col gap-2 rounded-xl border border-border bg-bg-card p-4"
+              >
+                <span className="text-[length:var(--fs-base)] font-medium leading-snug text-text-primary">
                   {item.name}
                 </span>
-                <ActiveBadge isActive={item.isActive} />
-              </div>
+                {item.description && (
+                  <p className="line-clamp-2 text-[length:var(--fs-sm)] text-text-secondary">
+                    {item.description}
+                  </p>
+                )}
 
-              <div className="flex flex-wrap items-center gap-2 text-[length:var(--fs-sm)]">
-                <span
-                  className={cn(
-                    "rounded-md bg-bg-page px-2 py-0.5 text-text-secondary",
-                    !item.isActive && "opacity-50",
-                  )}
-                >
-                  {item.units.join(", ")}
-                </span>
-                <VehicleBadge allowVehicle={item.allowVehicle} />
-              </div>
-
-              {showActions && (
-                <div className="flex items-center gap-2 border-t border-border pt-2">
-                  {canUpdate && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="flex-1 cursor-pointer gap-1.5 text-[length:var(--fs-sm)] text-text-secondary hover:bg-primary-light hover:text-primary"
-                      onClick={() => openEdit(item)}
-                    >
-                      <Pencil size={14} />
-                      Sửa
-                    </Button>
-                  )}
-                  {canToggle && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className={cn(
-                        "flex-1 cursor-pointer gap-1.5 text-[length:var(--fs-sm)] text-text-secondary",
-                        toggleButtonClass(item.isActive),
-                      )}
-                      onClick={() => setConfirmToggle(item)}
-                    >
-                      {item.isActive ? <EyeOff size={14} /> : <Eye size={14} />}
-                      {item.isActive ? "Ẩn" : "Hiện"}
-                    </Button>
-                  )}
+                <div className="flex flex-wrap items-center gap-2 text-[length:var(--fs-sm)]">
+                  <span className="rounded-md bg-bg-page px-2 py-0.5 text-text-secondary">
+                    {item.units.join(", ")}
+                  </span>
+                  <FlagChip kind="vehicle" on={item.allowVehicle} label={{ on: "Gán xe", off: "Không gán xe" }} />
+                  <FlagChip
+                    kind="duration"
+                    on={item.allowDuration}
+                    label={{ on: "Theo thời gian", off: "Không theo thời gian" }}
+                  />
                 </div>
-              )}
-            </div>
-          ))
+
+                {showActions && (
+                  <div className="flex items-center gap-2 border-t border-border pt-2">
+                    {canUpdate && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="flex-1 cursor-pointer gap-1.5 text-[length:var(--fs-sm)] text-text-secondary hover:bg-primary-light hover:text-primary"
+                        onClick={() => openEdit(item)}
+                      >
+                        <Pencil size={14} />
+                        Sửa
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="flex-1 cursor-pointer gap-1.5 text-[length:var(--fs-sm)] text-text-secondary hover:bg-error hover:text-white"
+                        onClick={() => setConfirmDelete(item)}
+                      >
+                        <Trash2 size={14} />
+                        Xóa
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {meta && (
+              <Pagination
+                pageIndex={pagination.pageIndex}
+                totalPages={meta.totalPages}
+                onPageChange={(i) => setPagination((p) => ({ ...p, pageIndex: i }))}
+                pageSize={pagination.pageSize}
+                onPageSizeChange={(pageSize) => setPagination({ pageIndex: 0, pageSize })}
+              />
+            )}
+          </>
         )}
+      </div>
       </div>
 
       <ServiceFormDialog
@@ -414,25 +435,20 @@ export default function ServiceCatalogPage() {
         }}
         editTarget={editTarget}
         services={services}
-        canReactivate={canToggle}
       />
 
-      {confirmToggle && (
+      {confirmDelete && (
         <ConfirmModal
-          open={!!confirmToggle}
+          open={!!confirmDelete}
           onOpenChange={(open) => {
-            if (!open) setConfirmToggle(null);
+            if (!open) setConfirmDelete(null);
           }}
-          title={confirmToggle.isActive ? "Ẩn dịch vụ?" : "Hiện dịch vụ?"}
-          description={
-            confirmToggle.isActive
-              ? `Dịch vụ “${confirmToggle.name}” sẽ không chọn được cho dòng mới. Dòng đã có trong hợp đồng không bị ảnh hưởng.`
-              : `Dịch vụ “${confirmToggle.name}” sẽ chọn được lại khi thêm dòng dịch vụ vào hợp đồng.`
-          }
-          confirmLabel={confirmToggle.isActive ? "Ẩn dịch vụ" : "Hiện dịch vụ"}
-          variant={confirmToggle.isActive ? "danger" : "primary"}
-          loading={toggleMutation.isPending}
-          onConfirm={() => toggleMutation.mutate(confirmToggle)}
+          title="Xóa dịch vụ?"
+          description={`Dịch vụ “${confirmDelete.name}” sẽ bị xóa khỏi danh mục và không khôi phục được. Dòng đã có trong hợp đồng / báo giá vẫn giữ dịch vụ này; chỉ không chọn được cho dòng mới.`}
+          confirmLabel="Xóa dịch vụ"
+          variant="danger"
+          loading={deleteMutation.isPending}
+          onConfirm={() => deleteMutation.mutate(confirmDelete)}
         />
       )}
     </div>

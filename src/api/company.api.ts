@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 
 export const getCompanySettings = () =>
   axiosInstance.get("/company-settings").then((r) => r.data);

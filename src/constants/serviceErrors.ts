@@ -3,7 +3,7 @@ import { getApiError, getApiErrorStatus } from "@/utils/apiError";
 // Mã lỗi luồng Danh mục → Dòng dịch vụ → Xe (spec service_catalog_fe.md §12)
 const ERROR_MESSAGES: Record<string, string> = {
   FORBIDDEN: "Bạn không có quyền thực hiện thao tác này",
-  SERVICE_NOT_FOUND: "Dịch vụ không tồn tại hoặc đã ẩn",
+  SERVICE_NOT_FOUND: "Dịch vụ không tồn tại hoặc đã bị xóa",
   SERVICE_NAME_EXISTS: "Tên dịch vụ đã tồn tại",
   CONTRACT_NOT_ACTIVE: "Chỉ thao tác được khi hợp đồng đang hiệu lực",
   CONTRACT_NOT_FOUND: "Không tìm thấy hợp đồng",
@@ -14,6 +14,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   LINE_ITEM_QUANTITY_BELOW_VEHICLES: "Số lượng không được nhỏ hơn số xe chưa trả của dòng",
   INVALID_UNIT: "Đơn vị không thuộc danh sách đơn vị của dịch vụ",
   LINE_ITEM_VEHICLE_NOT_ALLOWED: "Dịch vụ này không còn cho phép gán xe",
+  LINE_ITEM_DURATION_NOT_ALLOWED: "Dịch vụ này không tính theo thời gian, không nhập được thời gian",
   VEHICLE_NOT_FOUND: "Không tìm thấy xe",
   CONTRACT_VEHICLE_NOT_FOUND: "Không tìm thấy xe trong hợp đồng",
   INVALID_DATE_RANGE: "Ngày trả phải sau hoặc bằng ngày xuất bãi",

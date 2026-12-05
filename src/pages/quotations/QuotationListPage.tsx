@@ -30,8 +30,8 @@ import { getFreshDocumentUrl, openFileUrl } from "@/utils/documentFile";
 import { formatCurrency, formatDate } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { QuotationListItem } from "@/types/quotation.types";
-import { QuotationFileChip } from "./components/QuotationFileChip";
-import { QuotationFormDialog } from "./components/QuotationFormDialog";
+import { QuotationFileChip } from "@/pages/quotations/components/QuotationFileChip";
+import { QuotationFormDialog } from "@/pages/quotations/components/QuotationFormDialog";
 
 const PAGE_SIZE = 10;
 
@@ -233,7 +233,7 @@ export default function QuotationListPage() {
           setSearch(value);
           resetPage();
         }}
-        searchPlaceholder="Tìm số báo giá, tên khách hàng..."
+        searchPlaceholder="Tìm số báo giá, tên khách hàng, tên viết tắt..."
         activeFilterCount={Number(!!customerFilter) + Number(!!fromDate) + Number(!!toDate)}
         onClearFilters={() => {
           setCustomerFilter("");

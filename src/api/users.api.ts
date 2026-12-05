@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 
 export const getUsers = (params?: Record<string, unknown>) =>
   axiosInstance.get("/users", { params }).then((r) => r.data);

@@ -40,8 +40,8 @@ import { getFreshDocumentUrl, openFileUrl } from "@/utils/documentFile";
 import { formatDateTime } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { QuotationCustomerType, QuotationTemplate } from "@/types/quotation.types";
-import { TemplateFormDialog } from "./components/TemplateFormDialog";
-import { TemplateGuideDialog } from "./components/TemplateGuideDialog";
+import { TemplateFormDialog } from "@/pages/quotation-templates/components/TemplateFormDialog";
+import { TemplateGuideDialog } from "@/pages/quotation-templates/components/TemplateGuideDialog";
 
 const CUSTOMER_TYPE_PREVIEW_LABEL: Record<QuotationCustomerType, string> = {
   business: "Khách doanh nghiệp",
@@ -177,12 +177,12 @@ export default function QuotationTemplatesPage() {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        {t.document && (
-          <AppTooltip content="Tải file mẫu">
+        {/* Mẫu không có file: nút mờ + lý do, không ẩn */}
+          <AppTooltip content={t.document ? "Tải file mẫu" : "Mẫu chưa có file"}>
             <button
               type="button"
               aria-label="Tải file mẫu"
-              disabled={downloadingId === t.id}
+              disabled={!t.document || downloadingId === t.id}
               onClick={() => handleDownload(t)}
               className={iconButton}
             >
@@ -193,7 +193,6 @@ export default function QuotationTemplatesPage() {
               )}
             </button>
           </AppTooltip>
-        )}
         <AppTooltip content="Sửa">
           <button type="button" aria-label="Sửa mẫu" onClick={() => openEdit(t)} className={iconButton}>
             <Pencil className="h-4 w-4" />

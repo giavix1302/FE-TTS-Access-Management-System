@@ -208,7 +208,7 @@ export function TemplateFormDialog({
         </MobileSheetHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
-          <MobileSheetBody className="space-y-4">
+          <MobileSheetBody>
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label htmlFor="template-name">
@@ -303,7 +303,7 @@ export function TemplateFormDialog({
             </div>
           </MobileSheetBody>
 
-          <MobileSheetFooter className="sm:mt-4">
+          <MobileSheetFooter>
             <Button
               type="button"
               variant="outline"

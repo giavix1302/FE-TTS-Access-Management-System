@@ -61,6 +61,11 @@ export interface VehicleListParams {
   vehicle_type?: VehicleType;
   min_work_height?: number;
   max_work_height?: number;
+  /** true = chỉ xe at_yard và không còn lần giao nào chưa trả (cùng điều kiện VEHICLE_NOT_ASSIGNABLE /
+   *  VEHICLE_ALREADY_IN_CONTRACT). BE lọc trước khi phân trang → meta đúng. Không dùng thì bỏ key, đừng gửi false */
+  assignable?: boolean;
+  /** Loại các xe đã chọn ở dòng khác trong cùng form. Tối đa 200 id; `getVehicles` tự nối thành "1,2,3" */
+  exclude_ids?: number[];
   page?: number;
   page_size?: number;
 }
@@ -88,20 +93,41 @@ export interface VehicleUpsertBody {
   engineType: EngineType;
   // POST bắt buộc; PUT không gửi = giữ loại cũ
   vehicleType?: VehicleType;
-  capacity: number | null;
-  occupancy: number | null;
-  platformHeight: number | null;
-  workHeight: number | null;
-  liftingSpeed: number | null;
-  travelingSpeed: number | null;
-  note: string | null;
+  // PUT sửa từng phần: không gửi / null = giữ giá trị cũ. Số / ngày đã có KHÔNG xóa về trống được
+  capacity?: number;
+  occupancy?: number;
+  platformHeight?: number;
+  workHeight?: number;
+  liftingSpeed?: number;
+  travelingSpeed?: number;
+  // Chuỗi tùy chọn: PUT "" = xóa
+  note?: string;
   // Đi theo cặp. PUT không gửi → BE giữ vị trí cũ
   lat?: number;
   lng?: number;
-  // PUT không gửi / null = giữ giá trị cũ. ownerName "" = xóa; purchaseDate / purchasePrice chưa xóa trống được
   ownerName?: string;
   purchaseDate?: string;
   purchasePrice?: number;
+}
+
+/**
+ * `fields` của `POST /documents/{id}/extract` với `docType: "vehicle"` — cùng tên/đơn vị với body `POST /vehicles`
+ * (tải trọng kg, chiều cao m, tốc độ nâng m/s, tốc độ di chuyển km/h). Không đọc được thì BE bỏ key hoặc trả null.
+ * Không có người sở hữu / ngày mua / giá mua / vị trí / ghi chú.
+ */
+export interface VehicleAutofillFields {
+  serialNumber?: string | null;
+  model?: string | null;
+  manufacturer?: string | null;
+  manufactureYear?: number | null;
+  vehicleType?: VehicleType | null;
+  engineType?: EngineType | null;
+  capacity?: number | null;
+  occupancy?: number | null;
+  platformHeight?: number | null;
+  workHeight?: number | null;
+  liftingSpeed?: number | null;
+  travelingSpeed?: number | null;
 }
 
 export interface CreateVehicleBody extends VehicleUpsertBody {
@@ -183,6 +209,12 @@ export interface CreateInspectionBody {
   result?: InspectionResult;
   documentId?: number;
 }
+
+/** PUT sửa từng phần: không gửi / null = giữ; "" xóa số bảo hiểm / nhà cung cấp; ngày chỉ đổi, không xóa */
+export type UpdateInsuranceBody = Partial<CreateInsuranceBody>;
+
+/** PUT sửa từng phần: "" xóa số kiểm định; ngày chỉ đổi, không xóa */
+export type UpdateInspectionBody = Partial<CreateInspectionBody>;
 
 // Ảnh xe ở vùng public — sasUrl cố định, không hết hạn
 export interface VehicleImage {

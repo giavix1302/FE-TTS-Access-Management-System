@@ -79,7 +79,7 @@ axiosInstance.interceptors.response.use(
 
     try {
       // Cookie refresh_token tự đính kèm nhờ withCredentials
-      const { refreshTokenApi } = await import("./auth.api");
+      const { refreshTokenApi } = await import("@/api/auth.api");
       const res = await refreshTokenApi();
 
       if (res.success && res.data?.accessToken) {

@@ -1,13 +1,14 @@
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { FileText } from "lucide-react"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   MobileSheetDialog,
   MobileSheetContent,
   MobileSheetFullscreenHeader,
-} from "./MobileSheet"
-import { TwoColDialog, FilePreviewPanel } from "./TwoColDialog"
-import { FileUpload } from "./FileUpload"
+} from "@/components/shared/MobileSheet"
+import { TwoColDialog, FilePreviewPanel } from "@/components/shared/TwoColDialog"
+import { FileUpload } from "@/components/shared/FileUpload"
+import { formatAcceptedHint } from "@/utils/fileValidation"
 import { cn } from "@/lib/utils"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -23,6 +24,8 @@ interface MobileTwoColDialogProps {
   existingFileName?: string | null
   existingFileUrl?: string | null
   uploadLabel?: string
+  /** MIME → nhãn, giới hạn định dạng của ô chọn file (vd lý lịch xe chỉ PDF). Mặc định 5 loại */
+  acceptedTypes?: Record<string, string>
   children: React.ReactNode
 }
 
@@ -139,6 +142,7 @@ export function MobileTwoColDialog({
   existingFileName,
   existingFileUrl,
   uploadLabel,
+  acceptedTypes,
   children,
 }: MobileTwoColDialogProps) {
   const isDesktop = useMediaQuery("(min-width: 640px)")
@@ -147,16 +151,21 @@ export function MobileTwoColDialog({
     isEdit ? "form" : "document",
   )
 
-  // Tự động chuyển sang tab form khi user chọn file
-  useEffect(() => {
+  // Chỉnh tab ngay trong lúc render khi prop đổi (mẫu "adjusting state when a prop changes" của React),
+  // không setState trong effect → không có lượt render thừa với tab cũ.
+  // Mở lại dialog (hoặc đổi chế độ sửa) → về tab mặc định
+  const openKey = `${open}-${isEdit}`
+  const [prevOpenKey, setPrevOpenKey] = useState(openKey)
+  if (openKey !== prevOpenKey) {
+    setPrevOpenKey(openKey)
+    if (open) setActiveTab(isEdit ? "form" : "document")
+  }
+  // Chọn file → tự chuyển sang tab form
+  const [prevFile, setPrevFile] = useState(file)
+  if (file !== prevFile) {
+    setPrevFile(file)
     if (file) setActiveTab("form")
-  }, [file])
-
-  // Reset tab khi đóng/mở lại
-  useEffect(() => {
-    if (!open) return
-    setActiveTab(isEdit ? "form" : "document")
-  }, [open, isEdit])
+  }
 
   // Desktop: chỉ render TwoColDialog gốc
   if (isDesktop) {
@@ -172,6 +181,7 @@ export function MobileTwoColDialog({
         existingFileName={existingFileName}
         existingFileUrl={existingFileUrl}
         uploadLabel={uploadLabel}
+        acceptedTypes={acceptedTypes}
       >
         {children}
       </TwoColDialog>
@@ -197,7 +207,9 @@ export function MobileTwoColDialog({
               {/* Tab: Tài liệu */}
               {activeTab === "document" && (
                 <div className="p-4 flex flex-col gap-4">
-                  {isEdit ? (
+                  {/* Sửa mà chưa có link file (vd dialog đồng bộ đang tải file mới lên) → xem trước file vừa chọn,
+                      không báo "File không còn khả dụng" */}
+                  {isEdit && (existingFileUrl || !file) ? (
                     <ExistingFilePreview
                       fileName={existingFileName}
                       fileUrl={existingFileUrl}
@@ -215,9 +227,10 @@ export function MobileTwoColDialog({
                         value={file}
                         onChange={onFileChange}
                         label={uploadLabel}
+                        acceptedTypes={acceptedTypes}
                       />
                       <p className="text-xs text-text-secondary text-center">
-                        PDF, DOCX, XLSX, JPEG, PNG — tối đa 20MB
+                        {formatAcceptedHint(acceptedTypes)}
                       </p>
                     </div>
                   )}
@@ -232,6 +245,7 @@ export function MobileTwoColDialog({
                         value={file}
                         onChange={onFileChange}
                         label="Kéo thả hoặc chọn file mới"
+                        acceptedTypes={acceptedTypes}
                       />
                     </div>
                   )}

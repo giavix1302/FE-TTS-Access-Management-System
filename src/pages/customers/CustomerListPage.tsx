@@ -13,6 +13,7 @@ import {
   createBusinessCustomer,
 } from "@/api/customers.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
+import { normalizeTaxCode, TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
 import { formatDateTime } from "@/utils/format";
 import { applyApiErrors } from "@/utils/apiError";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -81,7 +82,7 @@ const businessSchema = z.object({
     .regex(/^[A-Z0-9]+$/, "Chỉ chữ in hoa A–Z và số 0–9, không dấu cách"),
   taxCode: z
     .string({ error: "Bắt buộc nhập mã số thuế" })
-    .regex(/^\d{10}(\d{3})?$/, "Phải là 10 hoặc 13 số"),
+    .regex(TAX_CODE_PATTERN, TAX_CODE_MESSAGE),
   taxAddress: z.string().max(500).optional(),
   officeAddress: z.string().max(500).optional(),
   representative: z.string().max(200).optional(),
@@ -157,8 +158,8 @@ function BusinessFormFields({
             Mã số thuế <span className="text-error">*</span>
           </Label>
           <input
-            {...register("taxCode")}
-            placeholder="0123456789"
+            // Chỉ bỏ khoảng trắng hai đầu, giữ dấu "-" của MST chi nhánh (BE lưu đúng dạng 0303217354-004)
+            {...register("taxCode", { setValueAs: (v) => (typeof v === "string" ? normalizeTaxCode(v) : v) })}
             className={`${fieldClass} mt-1`}
           />
           {errors.taxCode && (
@@ -755,7 +756,7 @@ export default function CustomerListPage() {
           setSearch(value);
           resetPage();
         }}
-        searchPlaceholder="Tìm tên, SĐT, email..."
+        searchPlaceholder="Tìm tên, tên viết tắt, SĐT, email..."
         activeFilterCount={Number(!!typeFilter) + Number(!!activeFilter)}
         onClearFilters={() => {
           setTypeFilter("");

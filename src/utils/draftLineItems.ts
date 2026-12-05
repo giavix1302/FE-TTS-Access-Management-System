@@ -11,6 +11,8 @@ import type { QuotationLineInput, QuotationLineItem } from "@/types/quotation.ty
 
 export interface VehicleDraft {
   vehicle_id: number;
+  /** Chỉ để hiển thị trong form (danh sách xe lọc phía BE nên xe đã chọn có thể không còn trong trang kết quả) — không gửi lên BE */
+  label?: string;
   work_days: number;
   note: string;
 }
@@ -24,6 +26,9 @@ export interface LineItemDraft {
   unit: string;
   // Dịch vụ cho phép gán xe (allowVehicle) — chỉ dòng này mới chọn được xe
   allow_vehicle: boolean;
+  // Dịch vụ cho nhập thời gian (allowDuration). false → ẩn ô Thời gian, không gửi duration;
+  // riêng dòng báo giá đã lưu còn duration cũ thì hiện chỉ đọc và gửi lại đúng giá trị đó (BE chấp nhận)
+  allow_duration: boolean;
   unit_price: number | undefined;
   quantity: number | undefined;
   duration: number | undefined;
@@ -48,6 +53,7 @@ export function createEmptyLineDraft(): LineItemDraft {
     service_name: "",
     unit: "",
     allow_vehicle: false,
+    allow_duration: false,
     unit_price: undefined,
     quantity: 1,
     duration: undefined,
@@ -64,9 +70,11 @@ export function draftsFromExtract(items: ExtractedLineItem[]): LineItemDraft[] {
     service_name: item.serviceName,
     unit: item.unit,
     allow_vehicle: item.allowVehicle,
+    allow_duration: item.allowDuration,
     unit_price: item.unitPrice,
     quantity: item.quantity,
-    duration: item.duration,
+    // BE đã trả null cho dịch vụ tắt cờ; lọc thêm phòng dữ liệu lệch
+    duration: item.allowDuration ? item.duration : undefined,
     vehicles: [],
     note: item.note ?? "",
   }));
@@ -154,6 +162,7 @@ export function draftsFromQuotationLines(items: QuotationLineItem[]): LineItemDr
       service_name: item.service.name,
       unit: item.unit,
       allow_vehicle: item.service.allowVehicle,
+      allow_duration: item.service.allowDuration,
       unit_price: item.unitPrice,
       quantity: item.quantity,
       duration: item.duration,

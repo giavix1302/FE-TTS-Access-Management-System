@@ -6,6 +6,10 @@ export const formatCurrency = (value: number): string => {
   }).format(value);
 };
 
+// Số nguyên có dấu chấm hàng nghìn: 6200 → "6.200" (token, số lượt…)
+export const formatNumber = (value: number): string =>
+  new Intl.NumberFormat("vi-VN").format(value);
+
 // Đảm bảo parse đúng UTC — BE trả ISO không có Z suffix
 const parseUtc = (date: string): Date => {
   const s = date.endsWith("Z") || date.includes("+") ? date : date + "Z";
@@ -22,6 +26,11 @@ export const formatDate = (date: string | null | undefined): string => {
   if (m) return `${m[3]}/${m[2]}/${m[1]}`;
   return parseUtc(date).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 };
+
+// Ngày cấp CCCD có thể lưu sẵn dạng dd/MM/yyyy (nhập tay ở form KH) → giữ nguyên; dạng ISO thì format.
+// Không có → undefined (để InfoField hiện "—")
+export const formatIssueDate = (value?: string): string | undefined =>
+  /^\d{2}\/\d{2}\/\d{4}$/.test(value ?? "") ? value : value ? formatDate(value) : undefined;
 
 // Ngày thuần BE trả dạng "2026-10-20T00:00:00" (có thể kèm Z) → cắt 10 ký tự đầu, KHÔNG qua Date
 // (tránh lệch 1 ngày theo múi giờ). Dùng trước formatDate() và khi gửi lại lên BE (cần yyyy-MM-dd)

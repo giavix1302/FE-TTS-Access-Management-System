@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 import type {
   CustomerListItem,
   CustomerDetail,
@@ -80,7 +80,8 @@ export interface UpdateIndividualCustomerBody {
   nationalIdIssueDate?: string;
   nationalIdIssuePlace?: string;
   dateOfBirth?: string;
-  gender?: CustomerGender;
+  // "" = xóa giới tính (PUT sửa từng phần)
+  gender?: CustomerGender | "";
   nationality?: string;
   hometown?: string;
   permanentAddress?: string;

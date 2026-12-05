@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
-import Sidebar from "./Sidebar";
-import Topbar from "./Topbar";
+import Sidebar from "@/components/layout/Sidebar";
+import Topbar from "@/components/layout/Topbar";
 import { useAuthStore } from "@/stores/authStore";
 import { getMe } from "@/api/auth.api";
 import { buildLoginUrl } from "@/utils/loginRedirect";

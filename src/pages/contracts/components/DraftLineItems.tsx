@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { getServiceCatalog } from "@/api/service-catalog.api";
 import { getVehicles } from "@/api/vehicles.api";
@@ -33,17 +34,59 @@ import type { ExtractedFileTotals } from "@/types/contract.types";
 interface ServiceOption {
   id: number;
   name: string;
+  description?: string;
   units: string[];
-  isActive: boolean;
   allowVehicle: boolean;
+  allowDuration: boolean;
 }
 
-interface VehicleOption {
-  id: number;
-  model: string;
-  serialNumber: string;
-  status: string;
-  currentContract?: unknown;
+// Ô chọn thêm xe của 1 dòng. Danh sách do BE lọc: `assignable` (at_yard + không còn lần giao chưa trả)
+// và `exclude_ids` (xe đã chọn ở bất kỳ dòng nào của form) → không tự lọc currentContract ở FE
+function LineVehicleSelect({
+  enabled,
+  excludeIds,
+  disabled,
+  onPick,
+}: {
+  enabled: boolean;
+  excludeIds: number[];
+  disabled: boolean;
+  onPick: (vehicle: { id: number; label: string }) => void;
+}) {
+  const { data } = useQuery({
+    queryKey: [...QUERY_KEYS.vehicles.all, { assignable: true, forDraft: true, excludeIds }],
+    queryFn: () => getVehicles({ assignable: true, exclude_ids: excludeIds, page_size: 100 }),
+    enabled,
+    staleTime: 30 * 1000,
+  });
+  const options = data?.data ?? [];
+
+  return (
+    <Select
+      value=""
+      onValueChange={(v) => {
+        const vehicle = options.find((o) => o.id === Number(v));
+        if (vehicle) onPick({ id: vehicle.id, label: `${vehicle.model} · ${vehicle.serialNumber}` });
+      }}
+      disabled={disabled}
+    >
+      <SelectTrigger className="w-full cursor-pointer border-border bg-bg-card">
+        <SelectValue placeholder="Chọn thêm xe" />
+      </SelectTrigger>
+      <SelectContent>
+        {options.length === 0 ? (
+          <p className="px-2 py-1.5 text-sm text-text-secondary">Không còn xe nào trong bãi để gán</p>
+        ) : (
+          options.map((mv) => (
+            <SelectItem key={mv.id} value={String(mv.id)}>
+              {mv.model}
+              <span className="text-text-secondary"> · {mv.serialNumber}</span>
+            </SelectItem>
+          ))
+        )}
+      </SelectContent>
+    </Select>
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -66,6 +109,11 @@ interface DraftLineItemsProps {
   totalLabel?: string;
   /** Chú thích dưới dòng tổng */
   totalNote?: string;
+  /**
+   * true (báo giá): chọn dịch vụ xong thì điền sẵn `description` của dịch vụ vào ô Ghi chú.
+   * Chỉ ghi đè khi ghi chú đang trống hoặc vẫn là mô tả của dịch vụ trước đó (chưa bị người dùng sửa).
+   */
+  prefillNoteFromDescription?: boolean;
 }
 
 export function DraftLineItems({
@@ -80,32 +128,22 @@ export function DraftLineItems({
   withVehicles = true,
   totalLabel = "Tổng cộng",
   totalNote,
+  prefillNoteFromDescription = false,
 }: DraftLineItemsProps) {
   // Thiếu service_catalog.view thì GET /service-catalog trả 403 → không gọi, ẩn nút thêm dịch vụ
   const { hasPermission } = usePermission();
   const canViewCatalog = hasPermission("service_catalog.view");
   const { data: serviceCatalogRes } = useQuery({
     queryKey: QUERY_KEYS.serviceCatalog.all,
-    queryFn: getServiceCatalog,
+    queryFn: () => getServiceCatalog(),
     enabled: canViewCatalog,
     staleTime: 5 * 60 * 1000,
   });
-  const activeServices: ServiceOption[] = (serviceCatalogRes?.data ?? []).filter(
-    (s: ServiceOption) => s.isActive,
-  );
-  const catalogEmpty = canViewCatalog && !!serviceCatalogRes && activeServices.length === 0;
-
-  // Xe at_yard cho dropdown gán xe
-  const { data: vehiclesRes } = useQuery({
-    queryKey: [...QUERY_KEYS.vehicles.all, { status: "at_yard", forContract: true }],
-    queryFn: () => getVehicles({ status: "at_yard", page_size: 100 }),
-    enabled: enabled && withVehicles,
-    staleTime: 60 * 1000,
-  });
-  // Xe đã gán vẫn at_yard cho tới khi giao → currentContract để loại xe đang được giữ cho HĐ khác
-  const vehicleOptions: VehicleOption[] = (vehiclesRes?.data ?? []).filter(
-    (vehicle: VehicleOption) => !vehicle.currentContract,
-  );
+  // Dịch vụ đã xóa không còn trong danh sách → mọi dịch vụ trả về đều chọn được
+  const services: ServiceOption[] = serviceCatalogRes?.data ?? [];
+  const catalogEmpty = canViewCatalog && !!serviceCatalogRes && services.length === 0;
+  // Xe đã chọn ở mọi dòng của form → loại khỏi danh sách (BE 409 VEHICLE_ALREADY_IN_CONTRACT nếu trùng)
+  const allSelectedVehicleIds = lineItems.flatMap((li) => li.vehicles.map((vehicle) => vehicle.vehicle_id));
 
   const draftTotal = getDraftTotal(lineItems);
 
@@ -122,16 +160,21 @@ export function DraftLineItems({
     <div className="space-y-3 border-t border-border pt-4 pb-4">
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium uppercase tracking-wide">{title}</p>
-        {canViewCatalog && !catalogEmpty && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setLineItems((prev) => [...prev, createEmptyLineDraft()])}
-            className="h-7 text-xs gap-1.5 cursor-pointer hover:bg-primary-light hover:text-primary"
-          >
-            <Plus className="h-3.5 w-3.5" /> Thêm dịch vụ
-          </Button>
+        {/* Đã có dòng → nút thêm chuyển xuống dưới danh sách */}
+        {/* Danh mục trống: nút mờ + lý do (chỉ ẩn khi thiếu quyền xem danh mục) */}
+        {canViewCatalog && lineItems.length === 0 && (
+          <AppTooltip content={catalogEmpty ? "Danh mục chưa có dịch vụ nào" : undefined}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={catalogEmpty}
+              onClick={() => setLineItems((prev) => [...prev, createEmptyLineDraft()])}
+              className="h-7 text-xs gap-1.5 cursor-pointer hover:bg-primary-light hover:text-primary"
+            >
+              <Plus className="h-3.5 w-3.5" /> Thêm dịch vụ
+            </Button>
+          </AppTooltip>
         )}
       </div>
 
@@ -140,14 +183,14 @@ export function DraftLineItems({
           {!canViewCatalog
             ? "Bạn không có quyền xem danh mục dịch vụ. Hãy nhờ quản lý bổ sung dịch vụ sau."
             : catalogEmpty
-              ? "Danh mục chưa có dịch vụ nào đang hoạt động. Thêm dịch vụ ở mục Danh mục dịch vụ trước."
+              ? "Danh mục chưa có dịch vụ nào. Thêm dịch vụ ở mục Danh mục dịch vụ trước."
               : emptyHint}
         </p>
       ) : (
         <div className="space-y-3">
           {lineItems.map((item, index) => {
-            const selectedService = activeServices.find((service) => service.id === item.service_id);
-            // Dòng đã lưu (sửa báo giá) có thể thuộc dịch vụ đã ẩn / người dùng không xem được danh mục
+            const selectedService = services.find((service) => service.id === item.service_id);
+            // Dòng đã lưu (sửa báo giá) có thể thuộc dịch vụ đã xóa / người dùng không xem được danh mục
             // → vẫn hiện tên dịch vụ hiện tại trong ô chọn
             const missingCurrentService = item.service_id !== null && !selectedService;
             // Đơn vị đã lưu có thể không còn trong danh mục → vẫn giữ trong danh sách để ô không trống
@@ -159,11 +202,6 @@ export function DraftLineItems({
               : item.unit
                 ? [item.unit]
                 : [];
-            // Một xe chỉ nằm ở 1 dòng chưa trả (BE 409 VEHICLE_ALREADY_IN_CONTRACT) → ẩn xe đã chọn ở dòng khác
-            const takenVehicleIds = lineItems
-              .filter((li) => li._key !== item._key)
-              .flatMap((li) => li.vehicles.map((vehicle) => vehicle.vehicle_id));
-            const lineVehicleOptions = vehicleOptions.filter((mv) => !takenVehicleIds.includes(mv.id));
             const lineError = lineErrors[item._key] ?? {};
             return (
               <div key={item._key} className="rounded-lg border border-border bg-bg-card overflow-hidden">
@@ -188,15 +226,23 @@ export function DraftLineItems({
                     <Select
                       value={item.service_id ? String(item.service_id) : ""}
                       onValueChange={(v) => {
-                        const svc = activeServices.find((s) => s.id === Number(v));
+                        const svc = services.find((s) => s.id === Number(v));
                         if (!svc) return;
+                        // Ghi chú còn nguyên (trống / đúng mô tả dịch vụ cũ) → thay bằng mô tả dịch vụ mới;
+                        // người dùng đã tự sửa thì giữ nguyên
+                        const prevDescription = selectedService?.description ?? "";
+                        const noteUntouched = item.note.trim() === "" || item.note === prevDescription;
                         patchLine(item._key, {
+                          ...(prefillNoteFromDescription && noteUntouched ? { note: svc.description ?? "" } : {}),
                           service_id: svc.id,
                           service_name: svc.name,
                           unit: svc.units[0] ?? "",
                           allow_vehicle: svc.allowVehicle,
+                          allow_duration: svc.allowDuration,
                           // Dịch vụ không cho gán xe → bỏ xe đã chọn (BE 400 LINE_ITEM_VEHICLE_NOT_ALLOWED)
                           ...(svc.allowVehicle ? {} : { vehicles: [] }),
+                          // Dịch vụ không tính thời gian → bỏ thời gian đã nhập (BE 400 LINE_ITEM_DURATION_NOT_ALLOWED)
+                          ...(svc.allowDuration ? {} : { duration: undefined }),
                         });
                       }}
                     >
@@ -209,7 +255,7 @@ export function DraftLineItems({
                             {item.service_name || `Dịch vụ #${item.service_id}`}
                           </SelectItem>
                         )}
-                        {activeServices.map((s) => (
+                        {services.map((s) => (
                           <SelectItem key={s.id} value={String(s.id)}>
                             {s.name} ({s.units.join(", ")})
                             {s.allowVehicle && (
@@ -224,6 +270,7 @@ export function DraftLineItems({
                     {lineError.serviceId && <p className="text-xs text-error">{lineError.serviceId}</p>}
                   </div>
 
+                  {/* Đơn vị · Thời gian (nếu có) · Số lượng · Đơn giá — dịch vụ không tính thời gian thì ô dồn lên */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label className="text-sm">
@@ -243,28 +290,35 @@ export function DraftLineItems({
                       </Select>
                       {lineError.unit && <p className="text-xs text-error">{lineError.unit}</p>}
                     </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">Thời gian</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        min="0"
-                        placeholder="Không áp dụng"
-                        value={item.duration ?? ""}
-                        onChange={(e) =>
-                          patchLine(item._key, {
-                            duration: e.target.value === "" ? undefined : Number(e.target.value),
-                          })
-                        }
-                      />
-                      {lineError.duration && <p className="text-xs text-error">{lineError.duration}</p>}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
+                    {/* Dịch vụ không tính thời gian → ẩn ô. Dòng báo giá đã lưu còn thời gian cũ → chỉ đọc
+                        (BE chỉ nhận lại đúng giá trị cũ, đổi/xóa → 400) */}
+                    {(item.allow_duration || item.duration != null) && (
+                      <div className="space-y-1.5">
+                        <Label className="text-sm">Thời gian</Label>
+                        <Input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Để trống nếu không tính theo thời gian"
+                          value={item.duration ?? ""}
+                          disabled={!item.allow_duration}
+                          onChange={(e) =>
+                            patchLine(item._key, {
+                              duration: e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                        />
+                        {!item.allow_duration && (
+                          <p className="text-xs text-text-secondary">
+                            Dịch vụ không còn tính theo thời gian, giữ nguyên giá trị cũ
+                          </p>
+                        )}
+                        {lineError.duration && <p className="text-xs text-error">{lineError.duration}</p>}
+                      </div>
+                    )}
                     <div className="space-y-1.5">
                       <Label className="text-sm">
-                        Số lượng{item.unit ? ` (${item.unit})` : ""} <span className="text-error">*</span>
+                        Số lượng <span className="text-error">*</span>
                       </Label>
                       <Input
                         type="number"
@@ -316,7 +370,6 @@ export function DraftLineItems({
                         {item.vehicles.length > 0 && (
                           <div className="space-y-2">
                             {item.vehicles.map((vehicleDraft, vehicleIndex) => {
-                              const vehicle = vehicleOptions.find((option) => option.id === vehicleDraft.vehicle_id);
                               const vehicleError = lineError[`vehicles[${vehicleIndex}].vehicleId`];
                               return (
                                 <div
@@ -325,7 +378,7 @@ export function DraftLineItems({
                                 >
                                   <div className="flex items-center justify-between text-xs font-medium text-text-primary">
                                     <span>
-                                      {vehicle?.model ?? "Xe"} · {vehicle?.serialNumber ?? `#${vehicleDraft.vehicle_id}`}
+                                      {vehicleDraft.label ?? `Xe #${vehicleDraft.vehicle_id}`}
                                     </span>
                                     <button
                                       type="button"
@@ -382,29 +435,19 @@ export function DraftLineItems({
                         <p className="text-xs text-text-secondary">
                           Gán xe chỉ giữ xe cho hợp đồng. Ngày xuất bãi tự ghi khi xe chuyển sang Đang cho thuê.
                         </p>
-                        <Select
-                          value=""
-                          onValueChange={(v) =>
+                        <LineVehicleSelect
+                          enabled={enabled}
+                          excludeIds={allSelectedVehicleIds}
+                          disabled={item.vehicles.length >= (item.quantity ?? 0)}
+                          onPick={(vehicle) =>
                             patchLine(item._key, {
-                              vehicles: [...item.vehicles, { vehicle_id: Number(v), work_days: 0, note: "" }],
+                              vehicles: [
+                                ...item.vehicles,
+                                { vehicle_id: vehicle.id, label: vehicle.label, work_days: 0, note: "" },
+                              ],
                             })
                           }
-                          disabled={item.vehicles.length >= (item.quantity ?? 0)}
-                        >
-                          <SelectTrigger className="w-full cursor-pointer border-border bg-bg-card">
-                            <SelectValue placeholder="Chọn thêm xe" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {lineVehicleOptions
-                              .filter((mv) => !item.vehicles.some((entry) => entry.vehicle_id === mv.id))
-                              .map((mv) => (
-                                <SelectItem key={mv.id} value={String(mv.id)}>
-                                  {mv.model}
-                                  <span className="text-text-secondary"> · {mv.serialNumber}</span>
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
+                        />
                       </div>
                     </div>
                   )}
@@ -420,6 +463,19 @@ export function DraftLineItems({
               </div>
             );
           })}
+
+          {/* Nút thêm nằm ngay dưới dịch vụ cuối → không phải cuộn lên đầu khối */}
+          {canViewCatalog && !catalogEmpty && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLineItems((prev) => [...prev, createEmptyLineDraft()])}
+              className="h-9 w-full gap-1.5 border-dashed text-xs cursor-pointer hover:bg-primary-light hover:text-primary"
+            >
+              <Plus className="h-3.5 w-3.5" /> Thêm dịch vụ
+            </Button>
+          )}
 
           {/* Tạm tính trước VAT — tổng chính thức (kèm VAT công ty) do BE tính sau khi lưu */}
           {/* Có tổng đọc từ file → hiện thêm tiền thuế + tổng cộng theo file (gộp chung 1 khối) */}

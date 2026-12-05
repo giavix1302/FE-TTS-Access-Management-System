@@ -8,6 +8,7 @@ import { Star, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   MobileSheetDialog,
   MobileSheetContent,
@@ -19,21 +20,17 @@ import {
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Switch } from "@/components/shared/Switch";
-import {
-  activateServiceCatalog,
-  createServiceCatalog,
-  updateServiceCatalog,
-} from "@/api/service-catalog.api";
+import { createServiceCatalog, updateServiceCatalog } from "@/api/service-catalog.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { cn } from "@/lib/utils";
 import { getApiError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import {
+  SERVICE_DESCRIPTION_MAX,
   SERVICE_NAME_MAX,
   SERVICE_UNIT_MAX,
   collapseSpaces,
   collectUnits,
-  findDuplicateService,
 } from "@/utils/serviceCatalog";
 import type { ServiceCatalogItem, UpdateServiceInput } from "@/types/serviceCatalog.types";
 
@@ -52,6 +49,8 @@ const serviceSchema = z.object({
       "Các đơn vị không được trùng nhau",
     ),
   allowVehicle: z.boolean(),
+  allowDuration: z.boolean(),
+  description: z.string().max(SERVICE_DESCRIPTION_MAX, `Tối đa ${SERVICE_DESCRIPTION_MAX} ký tự`),
 });
 
 type ServiceForm = z.infer<typeof serviceSchema>;
@@ -64,19 +63,11 @@ interface ServiceFormDialogProps {
   onOpenChange: (v: boolean) => void;
   /** null = thêm mới */
   editTarget: ServiceCatalogItem | null;
-  /** Toàn bộ danh mục đã tải (kể cả đã ẩn) — dùng kiểm tra trùng tên + gợi ý đơn vị */
+  /** Dịch vụ của trang đang xem — chỉ để gợi ý đơn vị (trùng tên do BE kiểm tra, trả 409) */
   services: ServiceCatalogItem[];
-  /** service_catalog.delete — quyền hiện lại dịch vụ đang ẩn */
-  canReactivate: boolean;
 }
 
-export function ServiceFormDialog({
-  open,
-  onOpenChange,
-  editTarget,
-  services,
-  canReactivate,
-}: ServiceFormDialogProps) {
+export function ServiceFormDialog({ open, onOpenChange, editTarget, services }: ServiceFormDialogProps) {
   const queryClient = useQueryClient();
   const isEdit = !!editTarget;
 
@@ -97,7 +88,7 @@ export function ServiceFormDialog({
     formState: { errors },
   } = useForm<ServiceForm>({
     resolver: zodResolver(serviceSchema),
-    defaultValues: { name: "", units: [], allowVehicle: false },
+    defaultValues: { name: "", units: [], allowVehicle: false, allowDuration: false, description: "" },
   });
 
   // Dialog không unmount giữa các lần mở → reset thủ công mỗi khi mở
@@ -107,11 +98,15 @@ export function ServiceFormDialog({
         name: editTarget?.name ?? "",
         units: editTarget?.units ?? [],
         allowVehicle: editTarget?.allowVehicle ?? false,
+        allowDuration: editTarget?.allowDuration ?? false,
+        // BE bỏ key khi không có mô tả
+        description: editTarget?.description ?? "",
       });
     }
   }, [open, editTarget, reset]);
 
   const name = watch("name") ?? "";
+  const description = watch("description") ?? "";
   const selectedUnits = watch("units") ?? [];
 
   const commitUnitDraft = () => {
@@ -142,17 +137,9 @@ export function ServiceFormDialog({
     return true;
   };
 
-  const duplicate = useMemo(
-    () => findDuplicateService(services, name, editTarget?.id),
-    [services, name, editTarget],
-  );
   const units = useMemo(() => collectUnits(services), [services]);
 
-  const hiddenExact = duplicate && !duplicate.isActive ? duplicate : undefined;
-
-  const nameError = duplicate
-    ? `Đã có dịch vụ “${duplicate.name}”${duplicate.isActive ? "" : " (đang bị ẩn)"}`
-    : errors.name?.message;
+  const nameError = errors.name?.message;
 
   const refreshCatalog = () =>
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.serviceCatalog.all });
@@ -160,10 +147,9 @@ export function ServiceFormDialog({
   const handleServerError = (err: unknown) => {
     const { code, message, details } = getApiError(err);
 
-    // 409 — tên trùng (không phân biệt hoa/thường, kể cả dịch vụ đã ẩn)
+    // 409 — tên trùng với dịch vụ còn lại (không phân biệt hoa/thường). Trùng dịch vụ đã xóa thì vẫn tạo được
     if (code === "SERVICE_NAME_EXISTS") {
       setError("name", { message: message ?? "Tên dịch vụ đã tồn tại" });
-      refreshCatalog();
       return;
     }
 
@@ -172,7 +158,7 @@ export function ServiceFormDialog({
       let mapped = false;
       details.forEach((d) => {
         const field = toFieldName(d.field);
-        if (field === "name" || field === "units") {
+        if (field === "name" || field === "units" || field === "description") {
           setError(field, { message: d.message });
           mapped = true;
         }
@@ -216,35 +202,35 @@ export function ServiceFormDialog({
     },
   });
 
-  const reactivateMutation = useMutation({
-    mutationFn: (id: number) => activateServiceCatalog(id),
-    onSuccess: () => {
-      refreshCatalog();
-      toast.success("Đã hiện lại dịch vụ");
-      onOpenChange(false);
-    },
-    onError: (err) => toast.error(getServiceErrorMessage(err)),
-  });
-
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   const onSubmit = (values: ServiceForm) => {
-    if (duplicate) return;
     const next = {
       name: collapseSpaces(values.name),
       units: values.units.map(collapseSpaces),
       allowVehicle: values.allowVehicle,
+      allowDuration: values.allowDuration,
+      description: values.description.trim(),
     };
 
     if (!editTarget) {
-      createMutation.mutate(next);
+      // Mô tả rỗng thì không gửi key
+      createMutation.mutate({
+        name: next.name,
+        units: next.units,
+        allowVehicle: next.allowVehicle,
+        allowDuration: next.allowDuration,
+        ...(next.description ? { description: next.description } : {}),
+      });
       return;
     }
-    // PUT sửa từng phần: bỏ key = giữ nguyên
+    // PUT sửa từng phần: bỏ key = giữ nguyên. description: "" = xóa mô tả
     const body: UpdateServiceInput = {};
     if (next.name !== editTarget.name) body.name = next.name;
     if (JSON.stringify(next.units) !== JSON.stringify(editTarget.units)) body.units = next.units;
     if (next.allowVehicle !== editTarget.allowVehicle) body.allowVehicle = next.allowVehicle;
+    if (next.allowDuration !== editTarget.allowDuration) body.allowDuration = next.allowDuration;
+    if (next.description !== (editTarget.description ?? "")) body.description = next.description;
     if (Object.keys(body).length === 0) {
       onOpenChange(false);
       return;
@@ -273,7 +259,7 @@ export function ServiceFormDialog({
           onSubmit={handleSubmit(onSubmit)}
           noValidate
         >
-          <MobileSheetBody className="space-y-4">
+          <MobileSheetBody>
             {/* Tên dịch vụ */}
             <div className="space-y-1">
               <div className="flex items-center justify-between">
@@ -300,24 +286,31 @@ export function ServiceFormDialog({
               {nameError && (
                 <p className="text-[length:var(--fs-sm)] text-error">{nameError}</p>
               )}
-              {hiddenExact && (
-                <div className="flex flex-wrap items-center gap-2 rounded-md bg-warning-light px-3 py-2 text-[length:var(--fs-sm)] text-warning">
-                  <span>Dịch vụ này đang bị ẩn.</span>
-                  {canReactivate ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={reactivateMutation.isPending}
-                      onClick={() => reactivateMutation.mutate(hiddenExact.id)}
-                      className="h-7 cursor-pointer bg-bg-card px-2.5"
-                    >
-                      {reactivateMutation.isPending ? "Đang hiện..." : "Hiện lại"}
-                    </Button>
-                  ) : (
-                    <span>Liên hệ quản lý để hiện lại.</span>
+            </div>
+
+            {/* Mô tả — không bắt buộc. Sửa: để trống = xóa mô tả */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="service-description">Mô tả</Label>
+                <span
+                  className={cn(
+                    "text-[length:var(--fs-sm)]",
+                    description.length > SERVICE_DESCRIPTION_MAX ? "text-error" : "text-text-secondary",
                   )}
-                </div>
+                >
+                  {description.length}/{SERVICE_DESCRIPTION_MAX}
+                </span>
+              </div>
+              <Textarea
+                id="service-description"
+                rows={3}
+                placeholder="Mô tả ngắn về dịch vụ (không bắt buộc)"
+                aria-invalid={!!errors.description}
+                className={cn("resize-none", errors.description && "border-error")}
+                {...register("description")}
+              />
+              {errors.description && (
+                <p className="text-[length:var(--fs-sm)] text-error">{errors.description.message}</p>
               )}
             </div>
 
@@ -446,10 +439,35 @@ export function ServiceFormDialog({
               />
             </div>
 
+            {/* Cờ thời gian — mặc định tắt khi thêm mới (BE: không gửi = false) */}
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border px-3 py-2.5">
+              <div className="min-w-0">
+                <Label htmlFor="service-allow-duration" className="cursor-pointer">
+                  Tính theo thời gian
+                </Label>
+                <p className="mt-0.5 text-[length:var(--fs-sm)] text-text-secondary">
+                  Bật cho dịch vụ tính tiền theo thời gian thuê (vd thuê xe theo tháng). Tắt thì dòng dịch
+                  vụ không có ô Thời gian (vd vận chuyển).
+                </p>
+              </div>
+              <Controller
+                control={control}
+                name="allowDuration"
+                render={({ field }) => (
+                  <Switch
+                    id="service-allow-duration"
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+            </div>
+
             {isEdit && (
               <p className="rounded-md bg-bg-page px-3 py-2 text-[length:var(--fs-sm)] text-text-secondary">
                 Đổi tên / đơn vị chỉ áp dụng cho dòng dịch vụ thêm mới, hợp đồng đã có không bị ảnh
-                hưởng. Riêng “Cho phép gán xe” có hiệu lực ngay cho mọi hợp đồng.
+                hưởng. Riêng “Cho phép gán xe” và “Tính theo thời gian” có hiệu lực ngay cho mọi hợp đồng
+                và báo giá; dòng cũ đã có thời gian vẫn giữ nguyên.
               </p>
             )}
           </MobileSheetBody>
@@ -463,11 +481,7 @@ export function ServiceFormDialog({
             >
               Hủy
             </Button>
-            <Button
-              type="submit"
-              disabled={isPending || !!duplicate}
-              className="cursor-pointer"
-            >
+            <Button type="submit" disabled={isPending} className="cursor-pointer">
               {isPending ? "Đang lưu..." : isEdit ? "Cập nhật" : "Thêm dịch vụ"}
             </Button>
           </MobileSheetFooter>

@@ -88,8 +88,8 @@ interface CompanySettingsResponse {
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
 const companySchema = z.object({
-  fullName: z.string({ error: "Bắt buộc nhập tên công ty" }).min(1, "Bắt buộc nhập tên công ty").max(300),
-  taxCode: z.string({ error: "Bắt buộc nhập mã số thuế" }).min(1, "Bắt buộc nhập mã số thuế").max(20),
+  fullName: z.string({ error: "Bắt buộc nhập tên công ty" }).trim().min(1, "Bắt buộc nhập tên công ty").max(300),
+  taxCode: z.string({ error: "Bắt buộc nhập mã số thuế" }).trim().min(1, "Bắt buộc nhập mã số thuế").max(20),
   address: z.string().max(500).optional(),
   phone: z.string().max(20).optional(),
   email: z.string().email("Email không hợp lệ").or(z.literal("")).optional(),
@@ -100,9 +100,9 @@ const companySchema = z.object({
 type CompanyForm = z.infer<typeof companySchema>;
 
 const bankSchema = z.object({
-  bankAccountNumber: z.string({ error: "Bắt buộc nhập số tài khoản" }).min(6, "Tối thiểu 6 ký tự").max(50),
-  bankAccountName: z.string({ error: "Bắt buộc nhập tên chủ tài khoản" }).min(1, "Bắt buộc nhập tên chủ tài khoản").max(200),
-  bankName: z.string({ error: "Bắt buộc nhập tên ngân hàng" }).min(1, "Bắt buộc nhập tên ngân hàng").max(200),
+  bankAccountNumber: z.string({ error: "Bắt buộc nhập số tài khoản" }).trim().min(6, "Tối thiểu 6 ký tự").max(50),
+  bankAccountName: z.string({ error: "Bắt buộc nhập tên chủ tài khoản" }).trim().min(1, "Bắt buộc nhập tên chủ tài khoản").max(200),
+  bankName: z.string({ error: "Bắt buộc nhập tên ngân hàng" }).trim().min(1, "Bắt buộc nhập tên ngân hàng").max(200),
   bankBranch: z.string().max(300).optional(),
   isDefault: z.boolean().optional(),
 });
@@ -318,18 +318,18 @@ function BankAccountCard({
                 <Pencil size={15} />
               </button>
             </AppTooltip>
-            {!account.isDefault && (
-              <AppTooltip content="Đặt làm mặc định">
-                <button
-                  type="button"
-                  onClick={onSetDefault}
-                  aria-label="Đặt làm mặc định"
-                  className="cursor-pointer rounded p-1.5 text-[#718096] hover:bg-[#F4F6F8] hover:text-amber-500"
-                >
-                  <Star size={15} />
-                </button>
-              </AppTooltip>
-            )}
+            {/* Đã là mặc định: nút mờ + lý do, không ẩn */}
+            <AppTooltip content={account.isDefault ? "Đang là tài khoản mặc định" : "Đặt làm mặc định"}>
+              <button
+                type="button"
+                onClick={onSetDefault}
+                disabled={account.isDefault}
+                aria-label="Đặt làm mặc định"
+                className="cursor-pointer rounded p-1.5 text-[#718096] hover:bg-[#F4F6F8] hover:text-amber-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-[#718096]"
+              >
+                <Star size={15} />
+              </button>
+            </AppTooltip>
             <AppTooltip content="Ẩn tài khoản">
               <button
                 type="button"

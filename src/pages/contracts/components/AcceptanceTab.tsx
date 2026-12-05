@@ -21,48 +21,52 @@ import { getAcceptanceRecords, createAcceptanceRecord, updateAcceptanceRecord, d
 import { uploadDocument } from '@/api/documents.api'
 import { getCompanySettings } from '@/api/company.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
-import { useReplaceDocument } from '@/hooks/useReplaceDocument'
+import { AcceptanceSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
 import { formatCurrency, formatDateTime } from '@/utils/format'
 import type { AcceptanceRecord, AcceptanceAutofillFields } from '@/types/contract.types'
 
 // ─── AcceptanceFileCard ───────────────────────────────────────────────────────
+// Thay file → dialog đồng bộ (upload tạm + AI so sánh với biên bản, chọn thay đổi rồi PUT kèm documentId)
 function AcceptanceFileCard({
-  document,
-  recordId,
+  record,
   contractId,
   canEdit,
 }: {
-  document: AcceptanceRecord['document']
-  recordId: number
+  record: AcceptanceRecord
   contractId: number
   canEdit: boolean
 }) {
-  const replace = useReplaceDocument({
-    documentId: document?.id,
-    entityType: 'acceptance',
-    entityId: recordId,
-    queryKeys: [[...QUERY_KEYS.contracts.detail(contractId), 'acceptance-records']],
-  })
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const document = record.document
   if (!document) return <span className="text-xs text-text-disabled">Chưa có file đính kèm</span>
   return (
-    <FileCard
-      fileName={document.fileName}
-      url={document.sasUrl}
-      documentId={document.id}
-      fileSize={document.fileSizeKb * 1024}
-      createdAt={document.uploadedAt}
-      onReplace={canEdit ? (file) => replace.mutate(file) : undefined}
-      isReplacing={replace.isPending}
-    />
+    <>
+      <FileCard
+        fileName={document.fileName}
+        url={document.sasUrl}
+        documentId={document.id}
+        fileSize={document.fileSizeKb * 1024}
+        createdAt={document.uploadedAt}
+        onReplace={canEdit ? setPendingFile : undefined}
+      />
+      {pendingFile && (
+        <AcceptanceSyncDialog
+          contractId={contractId}
+          record={record}
+          file={pendingFile}
+          onClose={() => setPendingFile(null)}
+        />
+      )}
+    </>
   )
 }
 
 // ─── AcceptanceDialog ─────────────────────────────────────────────────────────
 // Ngày trừ chuyển từ HĐ sang BBNT; không còn ngày lập / ngày thực tế
 const acceptanceSchema = z.object({
-  recordNumber: z.string({ error: 'Bắt buộc nhập số biên bản' }).min(1, 'Bắt buộc nhập số biên bản'),
+  recordNumber: z.string({ error: 'Bắt buộc nhập số biên bản' }).trim().min(1, 'Bắt buộc nhập số biên bản'),
   subtotal: z.number({ error: 'Bắt buộc nhập tiền trước thuế' }).min(0),
   vatRatePercent: z.number({ error: 'Bắt buộc nhập % VAT' }).min(0).max(100),
   taxAmount: z.number({ error: 'Bắt buộc nhập tiền VAT' }).min(0),
@@ -241,10 +245,11 @@ function AcceptanceDialog({
       <form
         id="acceptance-form"
         onSubmit={handleSubmit((d) => mutation.mutate(d))}
-        className="flex flex-col gap-4 px-5 py-4 flex-1"
+        // Desktop bỏ padding trái để thẳng hàng với tiêu đề dialog; mobile giữ px-5
+        className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
-        <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">Thông tin biên bản</p>
         <DocumentExtractButton<AcceptanceAutofillFields>
+          title="Thông tin biên bản"
           documentId={uploadedDoc?.id ?? editItem?.document?.id}
           docType="acceptance"
           disabled={uploading}
@@ -484,8 +489,7 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
                 <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
                   <p className="mb-2 text-xs text-text-secondary">File biên bản</p>
                   <AcceptanceFileCard
-                    document={item.document}
-                    recordId={item.id}
+                    record={item}
                     contractId={contractId}
                     canEdit={canEdit}
                   />

@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 import type { LoginRequest } from "@/types/auth.types";
 
 export const login = (body: LoginRequest) =>

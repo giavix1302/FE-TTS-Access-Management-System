@@ -15,8 +15,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
-import { EmptyState } from "./EmptyState"
-import { Pagination } from "./Pagination"
+import { EmptyState } from "@/components/shared/EmptyState"
+import { Pagination } from "@/components/shared/Pagination"
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]

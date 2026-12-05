@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 
 export const getNotifications = (params?: Record<string, unknown>) =>
   axiosInstance.get("/notifications", { params }).then((r) => r.data);

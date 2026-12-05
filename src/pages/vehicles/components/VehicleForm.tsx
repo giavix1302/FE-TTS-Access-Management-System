@@ -3,6 +3,7 @@ import { Controller } from "react-hook-form";
 import { toast } from "sonner";
 import { Loader2, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,15 +29,17 @@ function Field({
   label,
   required,
   error,
+  className,
   children,
 }: {
   label: string;
   required?: boolean;
   error?: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", className)}>
       <Label className="text-[length:var(--fs-base)] font-medium">
         {label} {required && <span className="text-error">*</span>}
       </Label>
@@ -74,23 +77,32 @@ export function VehicleFormFields({
     }
   };
 
+  // @container: lưới 2/3 cột theo bề rộng của khung chứa (dialog 1 cột hay cột trái 40% của dialog Thêm xe), không theo viewport
   return (
-    <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="flex flex-col gap-3">
-          {mode === "create" && (
-            <Field label="Serial Number" required error={errors.serialNumber?.message}>
-              <Input
-                {...register("serialNumber")}
-                placeholder="VD: SN-2021-001"
-                className="border-border"
-              />
-            </Field>
-          )}
-          <Field label="Model" required error={errors.model?.message}>
+    <div className="@container flex flex-col gap-4">
+      {/* 1 lưới 2 cột chạy theo hàng (không tách 2 cột dọc độc lập → không bị lệch chiều cao khi sửa xe không có ô Số chế tạo) */}
+      <div className="grid grid-cols-1 @lg:grid-cols-2 gap-4">
+          <Field
+            label="Số chế tạo"
+            required
+            error={errors.serialNumber?.message}
+            className="@lg:col-span-2"
+          >
+            <Input
+              {...register("serialNumber")}
+              placeholder="VD: SN-2021-001"
+              className="border-border"
+            />
+            {mode === "edit" && (
+              <p className="text-xs text-text-secondary">
+                Chỉ sửa khi nhập sai. Số mới không được trùng xe khác (kể cả xe đã xóa), lưu dạng in hoa.
+              </p>
+            )}
+          </Field>
+          <Field label="Mã hiệu xe" required error={errors.model?.message}>
             <Input {...register("model")} placeholder="VD: GS-3246" className="border-border" />
           </Field>
-          <Field label="Hãng SX" required error={errors.manufacturer?.message}>
+          <Field label="Hãng sản xuất" required error={errors.manufacturer?.message}>
             <Input {...register("manufacturer")} placeholder="VD: Genie" className="border-border" />
           </Field>
           <Field label="Năm SX" required error={errors.manufactureYear?.message}>
@@ -101,9 +113,6 @@ export function VehicleFormFields({
               className="border-border"
             />
           </Field>
-        </div>
-
-        <div className="flex flex-col gap-3">
           <Field label="Loại xe" required={mode === "create"} error={errors.vehicleType?.message}>
             <Controller
               control={control}
@@ -167,10 +176,9 @@ export function VehicleFormFields({
               className="border-border"
             />
           </Field>
-        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 @lg:grid-cols-3 gap-4">
         <Field label="Chiều cao LV (m)" error={errors.workHeight?.message}>
           <Input
             {...register("workHeight")}
@@ -200,7 +208,7 @@ export function VehicleFormFields({
         </Field>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 @lg:grid-cols-3 gap-4">
         <Field label="Người sở hữu" error={errors.ownerName?.message}>
           <Input
             {...register("ownerName")}
@@ -297,6 +305,6 @@ export function VehicleFormFields({
           className="border-border resize-none"
         />
       </Field>
-    </>
+    </div>
   );
 }

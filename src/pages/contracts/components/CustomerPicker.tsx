@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Building2, CheckCircle2, ChevronDown, Plus, Search, User } from "lucide-react";
-import { Separator } from "@/components/ui/separator";
+import { useQuery } from "@tanstack/react-query";
+import { Building2, CheckCircle2, ChevronDown, Loader2, Plus, Search, User } from "lucide-react";
+import { getCustomers } from "@/api/customers.api";
+import { useDebounce } from "@/hooks/useDebounce";
+import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 
-// Ô chọn khách hàng có tìm kiếm — dùng chung cho form Tạo hợp đồng và form Soạn/Sửa báo giá.
-// Không truyền `onOpenCreateModal` → ẩn nút "Thêm khách hàng mới" (báo giá chỉ chọn KH có sẵn)
+// Ô chọn khách hàng — tự tải danh sách + tìm phía BE (tên, SĐT, email, MST…). Dùng chung cho form Tạo hợp đồng và form Soạn/Sửa báo giá.
+// Không truyền `onOpenCreateModal` → ẩn nút "Thêm khách hàng mới" (báo giá truyền khi có quyền customers.create)
 
 export interface CustomerOption {
   id: number;
@@ -20,28 +23,54 @@ export function CustomerPicker({
   onChange,
   error,
   onOpenCreateModal,
-  options,
+  fallbackOptions,
 }: {
   value: number | undefined;
   onChange: (id: number) => void;
   error?: string;
   /** Không truyền → không có nút "Thêm khách hàng mới" */
   onOpenCreateModal?: () => void;
-  options: CustomerOption[];
+  /** KH cần hiện tên dù không nằm trong danh sách tải về (vd sửa báo giá của KH đã ngừng hoạt động) */
+  fallbackOptions?: CustomerOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // KH vừa chọn từ kết quả tìm kiếm — giữ lại để vẫn hiện tên khi ô tìm kiếm đóng/đổi từ khóa
+  const [picked, setPicked] = useState<CustomerOption | undefined>();
 
-  const customers = options.filter(
-    (c) =>
-      !search ||
-      c.displayName.toLowerCase().includes(search.toLowerCase()) ||
-      (c.shortName ?? "").toLowerCase().includes(search.toLowerCase()),
+  // Danh sách mặc định (100 KH đầu) — cùng key với trước đây nên dùng chung cache; cũng để hiện tên KH vừa tạo
+  const { data: baseRes } = useQuery({
+    queryKey: [...QUERY_KEYS.customers.all, { forContract: true }],
+    queryFn: () => getCustomers({ is_active: true, page_size: 100 }),
+    staleTime: 60 * 1000,
+  });
+  const baseOptions: CustomerOption[] = baseRes?.data ?? [];
+
+  // Tìm phía BE: `search` khớp tên, tên công ty, SĐT, email, MST, CCCD (GetCustomersQuery.cs)
+  const keyword = useDebounce(search.trim(), 300);
+  const searching = search.trim() !== "";
+  const {
+    data: searchRes,
+    isFetching: searchFetching,
+    isError: searchError,
+  } = useQuery({
+    queryKey: [...QUERY_KEYS.customers.all, { picker: true, search: keyword }],
+    queryFn: () => getCustomers({ is_active: true, page_size: 50, search: keyword }),
+    enabled: open && keyword !== "",
+    staleTime: 30 * 1000,
+  });
+  const searchOptions: CustomerOption[] = searchRes?.data ?? [];
+
+  // Đang chờ debounce hoặc đang tải kết quả của đúng từ khóa hiện tại
+  const waiting = searching && (keyword !== search.trim() || searchFetching);
+  const customers = searching ? searchOptions : baseOptions;
+
+  const selected = [picked, ...(fallbackOptions ?? []), ...baseOptions, ...searchOptions].find(
+    (c) => c?.id === value,
   );
 
-  const selected = options.find((c) => c.id === value);
-
   function handleSelect(c: CustomerOption) {
+    setPicked(c);
     onChange(c.id);
     setOpen(false);
     setSearch("");
@@ -93,20 +122,42 @@ export function CustomerPicker({
 
       {open && (
         <div className="absolute z-50 mt-1 w-full rounded-md border border-border bg-bg-card shadow-lg">
-          <div className="p-2 border-b border-border">
-            <div className="relative">
+          <div className="flex items-center gap-2 p-2 border-b border-border">
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-secondary" />
               <input
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm tên, mã số thuế..."
+                placeholder="Tìm tên, tên viết tắt, SĐT, MST..."
                 className="w-full pl-7 pr-3 py-1.5 text-sm border-0 outline-none bg-transparent text-text-primary placeholder:text-text-disabled"
               />
             </div>
+            {onOpenCreateModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenCreateModal();
+                }}
+                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary-light"
+              >
+                <Plus className="h-4 w-4" />
+                Thêm khách hàng mới
+              </button>
+            )}
           </div>
           <div className="max-h-48 overflow-y-auto">
-            {customers.length === 0 ? (
+            {waiting ? (
+              <p className="flex items-center justify-center gap-2 py-4 text-sm text-text-secondary">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Đang tìm...
+              </p>
+            ) : searching && searchError ? (
+              <p className="py-4 text-center text-sm text-text-secondary">
+                Không tải được kết quả, vui lòng thử lại
+              </p>
+            ) : customers.length === 0 ? (
               <p className="py-4 text-center text-sm text-text-secondary">
                 Không tìm thấy
               </p>
@@ -143,22 +194,6 @@ export function CustomerPicker({
               ))
             )}
           </div>
-          {onOpenCreateModal && (
-            <>
-              <Separator />
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenCreateModal();
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-primary hover:bg-primary-light transition-colors cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                Thêm khách hàng mới
-              </button>
-            </>
-          )}
         </div>
       )}
     </div>

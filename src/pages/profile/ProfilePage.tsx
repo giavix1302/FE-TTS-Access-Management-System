@@ -38,7 +38,7 @@ const ROLE_COLOR: Record<string, string> = {
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
 const infoSchema = z.object({
-  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).min(1, "Bắt buộc nhập họ tên").max(150),
+  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên").max(150),
   email: z
     .string()
     .email("Email không hợp lệ")
@@ -132,7 +132,8 @@ export default function ProfilePage() {
         newAvatarUrl = res.data?.avatarUrl ?? newAvatarUrl;
       }
       // Update thông tin
-      const res = await updateUser(user!.id, { fullName: body.full_name, email: body.email || null });
+      // PUT sửa từng phần: null = giữ nguyên → xóa email phải gửi ""
+      const res = await updateUser(user!.id, { fullName: body.full_name, email: body.email ?? "" });
       return { ...res.data, avatarUrl: newAvatarUrl };
     },
     onSuccess: (data) => {

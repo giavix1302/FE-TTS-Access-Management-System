@@ -198,6 +198,8 @@ const MobileSheetTitle = React.forwardRef<
 MobileSheetTitle.displayName = "MobileSheetTitle"
 
 // ─── Body ─────────────────────────────────────────────────────────────────────
+// Khoảng cách giữa các khối con đã có `gap-4` ở đây → KHÔNG thêm `space-y-*` ở nơi dùng
+// (flex: gap cộng với margin của space-y → khoảng cách gấp đôi). Cần khoảng khác thì ghi đè `gap-*`.
 
 const MobileSheetBody = ({
   className,
@@ -220,6 +222,9 @@ const MobileSheetFooter = ({
     className={cn(
       "flex items-center justify-end gap-2 px-5 py-4 border-t border-border",
       "sm:px-0 sm:py-0 sm:border-0 sm:flex-row sm:justify-end",
+      // Desktop: footer là con trực tiếp của <form> thì không được grid gap của DialogContent → tự cách phần thân.
+      // Footer là con trực tiếp của DialogContent đã có gap từ grid nên không bị cộng đôi
+      "sm:[form>&]:mt-4",
       className,
     )}
     {...props}

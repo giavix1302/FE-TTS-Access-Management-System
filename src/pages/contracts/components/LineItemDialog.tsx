@@ -29,7 +29,7 @@ import { applyApiErrors, getApiError, isConcurrentUpdateError } from "@/utils/ap
 import { formatCurrency } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { matchesSearch, sortServices } from "@/utils/serviceCatalog";
-import { PickList } from "./PickList";
+import { PickList } from "@/pages/contracts/components/PickList";
 import { cn } from "@/lib/utils";
 import type { LineItem } from "@/types/contract.types";
 
@@ -115,20 +115,17 @@ export function LineItemDialog({
     );
   }, [open, editItem, reset]);
 
-  // Picker: chỉ dịch vụ đang hoạt động. Chỉ gọi khi thêm dòng (cần service_catalog.view)
+  // Picker: mọi dịch vụ còn lại (đã xóa thì không trả về). Chỉ gọi khi thêm dòng (cần service_catalog.view)
   const { data: catalogRes, isLoading: loadingCatalog } = useQuery({
     queryKey: QUERY_KEYS.serviceCatalog.all,
-    queryFn: getServiceCatalog,
+    queryFn: () => getServiceCatalog(),
     enabled: open && !isEdit,
     staleTime: 5 * 60 * 1000,
   });
-  const activeServices = useMemo(
-    () => sortServices((catalogRes?.data ?? []).filter((s) => s.isActive)),
-    [catalogRes],
-  );
+  const services = useMemo(() => sortServices(catalogRes?.data ?? []), [catalogRes]);
   const visibleServices = useMemo(
-    () => activeServices.filter((s) => matchesSearch(s.name, serviceSearch)),
-    [activeServices, serviceSearch],
+    () => services.filter((s) => matchesSearch(s.name, serviceSearch)),
+    [services, serviceSearch],
   );
 
   const serviceId = watch("serviceId");
@@ -136,7 +133,7 @@ export function LineItemDialog({
   const quantity = watch("quantity");
   const duration = watch("duration");
   const unit = watch("unit");
-  const selectedService = activeServices.find((s) => s.id === serviceId);
+  const selectedService = services.find((s) => s.id === serviceId);
   const availableUnits = isEdit ? editItem.service.units : (selectedService?.units ?? []);
 
   useEffect(() => {
@@ -144,6 +141,18 @@ export function LineItemDialog({
       setValue("unit", selectedService.units[0] ?? "", { shouldValidate: true });
     }
   }, [isEdit, selectedService, setValue, unit]);
+
+  // Cờ allowDuration: thêm → theo dịch vụ đang chọn (chưa chọn thì ẩn ô); sửa → cờ LIVE trong detail HĐ.
+  // Dòng cũ đã có thời gian mà dịch vụ đã tắt cờ → hiện chỉ đọc, không gửi duration (BE giữ nguyên)
+  const allowDuration = isEdit ? editItem.service.allowDuration : !!selectedService?.allowDuration;
+  const durationLocked = isEdit && !allowDuration && editItem.duration != null;
+
+  // Đổi sang dịch vụ không tính thời gian → bỏ thời gian đã nhập (BE 400 LINE_ITEM_DURATION_NOT_ALLOWED)
+  useEffect(() => {
+    if (!isEdit && selectedService && !selectedService.allowDuration && duration != null) {
+      setValue("duration", undefined);
+    }
+  }, [isEdit, selectedService, duration, setValue]);
 
   const previewTotal =
     typeof unitPrice === "number" && typeof quantity === "number" && !Number.isNaN(unitPrice * quantity)
@@ -157,7 +166,7 @@ export function LineItemDialog({
             unitPrice: v.unitPrice,
             quantity: v.quantity,
             ...(v.unit !== editItem.unit ? { unit: v.unit } : {}),
-            ...((v.duration ?? 0) !== (editItem.duration ?? 0) ? { duration: v.duration ?? 0 } : {}),
+            ...(allowDuration && (v.duration ?? 0) !== (editItem.duration ?? 0) ? { duration: v.duration ?? 0 } : {}),
             ...(v.sortOrder != null ? { sortOrder: v.sortOrder } : {}),
             // Không gửi = giữ nguyên, "" = xóa → chỉ gửi khi đổi
             ...((v.note ?? "") !== (editItem.note ?? "") ? { note: v.note ?? "" } : {}),
@@ -167,7 +176,7 @@ export function LineItemDialog({
             unitPrice: v.unitPrice,
             quantity: v.quantity,
             unit: v.unit,
-            ...(v.duration != null ? { duration: v.duration } : {}),
+            ...(allowDuration && v.duration != null ? { duration: v.duration } : {}),
             ...(addendum ? { addendumId: addendum.id } : {}),
             ...(v.note ? { note: v.note } : {}),
           }),
@@ -189,7 +198,7 @@ export function LineItemDialog({
 
       if (isConcurrentUpdateError(err)) closeDialog();
       else if (code === "SERVICE_NOT_FOUND") {
-        // Dịch vụ vừa bị ẩn / xóa khi picker đang mở → làm mới danh mục, bỏ lựa chọn
+        // Dịch vụ vừa bị xóa khi picker đang mở → làm mới danh mục, bỏ lựa chọn
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.serviceCatalog.all });
         setValue("serviceId", undefined);
       } else if (
@@ -217,7 +226,7 @@ export function LineItemDialog({
     mutation.mutate(v);
   });
 
-  const noActiveService = !isEdit && !loadingCatalog && activeServices.length === 0;
+  const noActiveService = !isEdit && !loadingCatalog && services.length === 0;
 
   return (
     <MobileSheetDialog open={open} onOpenChange={(v) => (v ? onOpenChange(true) : closeDialog())}>
@@ -227,7 +236,7 @@ export function LineItemDialog({
         </MobileSheetHeader>
 
         <form onSubmit={onSubmit} noValidate>
-          <MobileSheetBody className="space-y-4">
+          <MobileSheetBody>
             {!isEdit && (
               <p className="rounded-md bg-bg-page px-3 py-2 text-[length:var(--fs-sm)] text-text-secondary">
                 {addendum
@@ -261,7 +270,7 @@ export function LineItemDialog({
                   <div className="space-y-2 rounded-md border border-dashed border-border px-3 py-4 text-center text-[length:var(--fs-sm)] text-text-secondary">
                     {canCreateService ? (
                       <>
-                        <p>Danh mục chưa có dịch vụ nào đang hoạt động.</p>
+                        <p>Danh mục chưa có dịch vụ nào.</p>
                         <Button
                           type="button"
                           variant="outline"
@@ -276,7 +285,7 @@ export function LineItemDialog({
                         </Button>
                       </>
                     ) : (
-                      <p>Chưa có dịch vụ nào đang hoạt động. Liên hệ quản lý để thêm vào danh mục.</p>
+                      <p>Danh mục chưa có dịch vụ nào. Liên hệ quản lý để thêm vào danh mục.</p>
                     )}
                   </div>
                 ) : (
@@ -422,20 +431,36 @@ export function LineItemDialog({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <Label htmlFor="line-duration">Thời gian</Label>
-              <Input
-                id="line-duration"
-                type="number"
-                step="any"
-                min="0"
-                placeholder="Không tính theo thời gian"
-                {...register("duration", {
-                  setValueAs: (v) => (v === "" || v == null ? undefined : Number(v)),
-                })}
-              />
-              {errors.duration && <p className="text-[length:var(--fs-sm)] text-error">{errors.duration.message}</p>}
-            </div>
+            {/* Dịch vụ không tính thời gian → ẩn ô; dòng cũ đã có thời gian → chỉ đọc */}
+            {allowDuration ? (
+              <div className="space-y-1">
+                <Label htmlFor="line-duration">Thời gian</Label>
+                <Input
+                  id="line-duration"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="Để trống nếu không tính theo thời gian"
+                  {...register("duration", {
+                    setValueAs: (v) => (v === "" || v == null ? undefined : Number(v)),
+                  })}
+                />
+                {errors.duration && <p className="text-[length:var(--fs-sm)] text-error">{errors.duration.message}</p>}
+              </div>
+            ) : (
+              durationLocked && (
+                <div className="space-y-1">
+                  <Label htmlFor="line-duration">Thời gian</Label>
+                  <Input id="line-duration" value={editItem.duration} disabled readOnly />
+                  <p className="text-[length:var(--fs-sm)] text-text-secondary">
+                    Dịch vụ không còn tính theo thời gian, giữ nguyên giá trị cũ của dòng.
+                  </p>
+                  {errors.duration && (
+                    <p className="text-[length:var(--fs-sm)] text-error">{errors.duration.message}</p>
+                  )}
+                </div>
+              )
+            )}
 
             <div className="space-y-1">
               <Label htmlFor="line-note">Ghi chú</Label>

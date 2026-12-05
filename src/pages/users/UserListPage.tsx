@@ -154,7 +154,7 @@ function UserAvatar({ user, size = "sm" }: { user: User; size?: "sm" | "md" | "l
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 const createSchema = z.object({
-  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).min(1, "Bắt buộc nhập họ tên"),
+  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên"),
   phone: z
     .string({ error: "Bắt buộc nhập số điện thoại" })
     .regex(/^0\d{9}$/, "Phải là 10 số, bắt đầu bằng 0"),
@@ -170,7 +170,7 @@ const createSchema = z.object({
 });
 
 const editSchema = z.object({
-  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).min(1, "Bắt buộc nhập họ tên"),
+  full_name: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên"),
   email: z.string().email("Email không hợp lệ").or(z.literal("")).optional(),
   role: z.enum(["admin", "manager", "accountant", "staff"], {
     error: "Bắt buộc chọn vai trò",
@@ -434,7 +434,8 @@ function EditUserDialog({
     mutationFn: async (body: EditForm) => {
       await updateUser(user.id, {
         fullName: body.full_name,
-        email: body.email || null,
+        // PUT sửa từng phần: null = giữ nguyên → xóa email phải gửi ""
+        email: body.email ?? "",
       });
       if (!isSelf && body.role !== user.roles[0]) {
         const roleId = rolesList.find((r) => r.name === body.role)?.id;
@@ -692,7 +693,8 @@ export default function UserListPage() {
       getUsers({
         search: debouncedSearch || undefined,
         role: roleFilter || undefined,
-        isActive: activeFilter === "active" ? true : activeFilter === "inactive" ? false : undefined,
+        // BE bind `is_active` (snake_case) — gửi `isActive` thì bị bỏ qua, bộ lọc không có tác dụng
+        is_active: activeFilter === "active" ? true : activeFilter === "inactive" ? false : undefined,
         page,
         page_size: pagination.pageSize,
       }),
@@ -794,11 +796,16 @@ export default function UserListPage() {
                 <KeyRound className="h-3.5 w-3.5" />
               </Button>
             </AppTooltip>
-            {!isSelf && (
-              <AppTooltip content={u.isActive ? "Vô hiệu hóa" : "Kích hoạt"}>
+            {/* Chính mình: không ẩn, nút mờ + lý do */}
+            <AppTooltip
+              content={
+                isSelf ? "Không thể vô hiệu hóa tài khoản của chính bạn" : u.isActive ? "Vô hiệu hóa" : "Kích hoạt"
+              }
+            >
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={isSelf}
                   className={`cursor-pointer h-8 w-8 p-0 ${
                     u.isActive
                       ? "text-text-secondary hover:text-error hover:bg-error-light"
@@ -812,8 +819,7 @@ export default function UserListPage() {
                     <ShieldCheck className="h-3.5 w-3.5" />
                   )}
                 </Button>
-              </AppTooltip>
-            )}
+            </AppTooltip>
           </div>
         );
       },
@@ -999,10 +1005,11 @@ export default function UserListPage() {
                       <KeyRound className="h-3.5 w-3.5" />
                       Reset MK
                     </Button>
-                    {currentUser?.id !== u.id && (
+                    {/* Chính mình: nút mờ (thẻ mobile không hover được nên không kèm tooltip) */}
                       <Button
                         variant="outline"
                         size="sm"
+                        disabled={currentUser?.id === u.id}
                         className={`cursor-pointer flex-1 gap-1.5 text-[length:var(--fs-xs)] ${
                           u.isActive
                             ? "text-error border-error hover:bg-error hover:text-white"
@@ -1022,7 +1029,6 @@ export default function UserListPage() {
                           </>
                         )}
                       </Button>
-                    )}
                   </div>
                 </>
               )}

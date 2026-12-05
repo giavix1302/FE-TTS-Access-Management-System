@@ -179,7 +179,7 @@ export function ShareLinkCard({ quotation, canUpdate }: ShareLinkCardProps) {
         )}
 
         <p className="text-xs text-text-secondary">
-          Ai có link đều tải được file tới khi hết hạn. Sinh lại file → link tự trỏ sang file mới.
+          Ai có link đều tải được file tới khi hết hạn. Khi sinh lại file, link tự trỏ sang file mới.
         </p>
       </div>
 

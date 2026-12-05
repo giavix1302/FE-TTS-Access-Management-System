@@ -22,6 +22,15 @@ export function isContractOpen(status: string) {
   return status === 'active' || status === 'not_started'
 }
 
+// Lý do khóa thao tác khi HĐ đã đóng — dùng làm tooltip cho nút bị mờ (có quyền nhưng HĐ không còn mở).
+// HĐ còn mở → undefined. Quy ước: thiếu quyền thì ẩn nút, bị chặn do trạng thái thì hiện mờ + lý do
+export function getContractLockedReason(status: string): string | undefined {
+  if (isContractOpen(status)) return undefined
+  return status === 'completed'
+    ? 'Hợp đồng đã hoàn thành. Mở lại hợp đồng để thao tác'
+    : 'Hợp đồng đã hủy, không thao tác được'
+}
+
 export function getContractStatusBadge(status: string) {
   const config = CONTRACT_STATUS_CONFIG[status as ContractStatus]
   return config ?? { label: status, className: 'bg-bg-page text-text-secondary' }

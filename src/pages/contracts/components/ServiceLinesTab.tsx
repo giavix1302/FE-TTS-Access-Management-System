@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { removeContractVehicle, deleteLineItem, getIncidents } from "@/api/contracts.api";
 import { getVehicleStatusBadge } from "@/constants/vehicleStatus";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
-import { isContractOpen } from "@/constants/contractStatus";
+import { getContractLockedReason, isContractOpen } from "@/constants/contractStatus";
 import { usePermission } from "@/hooks/usePermission";
 import { cn } from "@/lib/utils";
 import { getApiError } from "@/utils/apiError";
@@ -23,9 +23,9 @@ import {
 } from "@/utils/contractLines";
 import { formatCurrency, formatDate, toDateOnly } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { LineItemDialog } from "./LineItemDialog";
-import { AssignVehicleDialog } from "./AssignVehicleDialog";
-import { EditDeploymentDialog } from "./EditDeploymentDialog";
+import { LineItemDialog } from "@/pages/contracts/components/LineItemDialog";
+import { AssignVehicleDialog } from "@/pages/contracts/components/AssignVehicleDialog";
+import { EditDeploymentDialog } from "@/pages/contracts/components/EditDeploymentDialog";
 import type { Addendum, ContractDetail, ContractVehicle, LineItem } from "@/types/contract.types";
 
 const ICON_BTN = "h-8 w-8 cursor-pointer p-0";
@@ -39,8 +39,10 @@ interface DeploymentSegmentProps {
   replaced: boolean;
   /** contracts.update — mở được form ở MỌI trạng thái HĐ (HĐ đã đóng chỉ sửa ghi chú) */
   canEdit: boolean;
-  /** HĐ active + contracts.update: gỡ xe, nhập số ngày làm */
+  /** contracts.update: hiện nút gỡ xe / gán xe thay thế (bị chặn do trạng thái thì mờ, không ẩn) */
   canWrite: boolean;
+  /** HĐ đã đóng → lý do khóa (nút mờ + tooltip); HĐ còn mở → undefined */
+  lockedReason?: string;
   /** Có sự cố replacement nhưng chưa có xe thay */
   awaiting: boolean;
   onEdit: () => void;
@@ -73,6 +75,7 @@ function DeploymentSegment({
   replaced,
   canEdit,
   canWrite,
+  lockedReason,
   awaiting,
   onEdit,
   onRemove,
@@ -80,9 +83,17 @@ function DeploymentSegment({
 }: DeploymentSegmentProps) {
   const active = !cv.returnDate;
   const badge = getVehicleStatusBadge(cv.vehicle.status);
-  const editLabel = canWrite ? "Sửa ngày xuất bãi / số ngày làm / ghi chú" : "Sửa ghi chú";
-  // Gỡ chỉ được khi chưa xuất bãi (và chưa có sự cố — BE kiểm tra)
-  const removeBlocked = !!cv.deployDate;
+  // Ghi được ngày xuất / số ngày làm khi có quyền và HĐ còn mở (HĐ đóng chỉ sửa ghi chú)
+  const canWriteDates = canWrite && !lockedReason;
+  const editLabel = canWriteDates ? "Sửa ngày xuất bãi / số ngày làm / ghi chú" : "Sửa ghi chú";
+  // Gỡ chỉ được khi HĐ còn mở, xe chưa trả và chưa xuất bãi (chưa có sự cố — BE kiểm tra)
+  const removeBlockedReason =
+    lockedReason ??
+    (!active
+      ? "Xe đã trả, không gỡ được"
+      : cv.deployDate
+        ? "Xe đã xuất bãi, không thể gỡ. Muốn kết thúc hãy đổi trạng thái xe về Trong bãi"
+        : undefined);
 
   return (
     <div>
@@ -142,18 +153,12 @@ function DeploymentSegment({
                   </Button>
                 </AppTooltip>
               )}
-              {active && canWrite && (
-                <AppTooltip
-                  content={
-                    removeBlocked
-                      ? "Xe đã xuất bãi, không thể gỡ. Muốn kết thúc hãy đổi trạng thái xe về Trong bãi"
-                      : "Gỡ xe khỏi dòng dịch vụ"
-                  }
-                >
+              {canWrite && (
+                <AppTooltip content={removeBlockedReason ?? "Gỡ xe khỏi dòng dịch vụ"}>
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={removeBlocked}
+                    disabled={!!removeBlockedReason}
                     onClick={onRemove}
                     className={cn(ICON_BTN, "hover:bg-error hover:text-white")}
                     aria-label="Gỡ xe khỏi dòng dịch vụ"
@@ -190,7 +195,7 @@ function DeploymentSegment({
             {/* Gán xe mới luôn có workDays = 0 → nhắc nhập (endDate HĐ cộng workDays theo chuỗi thay xe) */}
             {cv.workDays > 0 ? (
               <InlineStat label="Số ngày làm:">{cv.workDays} ngày</InlineStat>
-            ) : canWrite ? (
+            ) : canWriteDates ? (
               <button
                 type="button"
                 onClick={onEdit}
@@ -218,10 +223,18 @@ function DeploymentSegment({
             )}
           </div>
           {onReplace && (
-            <Button variant="outline" size="sm" onClick={onReplace} className="shrink-0 cursor-pointer bg-bg-card">
-              <Plus size={14} />
-              Gán xe thay thế
-            </Button>
+            <AppTooltip content={lockedReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!lockedReason}
+                onClick={onReplace}
+                className="shrink-0 cursor-pointer bg-bg-card"
+              >
+                <Plus size={14} />
+                Gán xe thay thế
+              </Button>
+            </AppTooltip>
           )}
         </div>
       )}
@@ -263,8 +276,12 @@ interface LineBlockProps {
   line: LineView;
   index: number;
   canEdit: boolean;
+  /** contracts.update — hiện nút sửa / xóa dòng (HĐ đóng → mờ, không ẩn) */
   canWriteLines: boolean;
+  /** contracts.update + vehicles.view — hiện nút gán xe */
   canAssign: boolean;
+  /** HĐ đã đóng → lý do khóa; còn mở → undefined */
+  lockedReason?: string;
   onEditLine: () => void;
   onDeleteLine: () => void;
   onAssign: () => void;
@@ -281,6 +298,7 @@ function LineBlock({
   canEdit,
   canWriteLines,
   canAssign,
+  lockedReason,
   onEditLine,
   onDeleteLine,
   onAssign,
@@ -290,11 +308,18 @@ function LineBlock({
   replacementIncidentCvIds,
 }: LineBlockProps) {
   const hasVehicles = line.deployments.length > 0;
-  const deleteReason = line.deployments.some((d) => d.deployDate)
-    ? "Dòng đã có xe xuất bãi, không thể xóa"
-    : "Dòng đã có xe, gỡ xe trước";
+  const deleteBlockedReason =
+    lockedReason ??
+    (!hasVehicles
+      ? undefined
+      : line.deployments.some((d) => d.deployDate)
+        ? "Dòng đã có xe xuất bãi, không thể xóa"
+        : "Dòng đã có xe, gỡ xe trước");
   const { occupied, awaitingIds } = getLineSlots(line.deployments, replacementIncidentCvIds);
+  // allowVehicle = false là loại dịch vụ không có xe (vận chuyển…), không phải trạng thái → vẫn ẩn vùng xe
   const canUseVehicleActions = canAssign && line.service.allowVehicle;
+  const assignBlockedReason =
+    lockedReason ?? (occupied >= line.quantity ? `Dòng đã đủ ${line.quantity} xe` : undefined);
 
   // Gom chuỗi thay xe: mỗi lần giao bị thay tối đa 1 lần (1 sự cố replacement / lần giao) nên chuỗi là thẳng.
   // Gốc = lần giao không thay cho ai (hoặc xe bị thay không thuộc dòng này — phòng dữ liệu lạ).
@@ -327,6 +352,7 @@ function LineBlock({
       replaced={replaced}
       canEdit={canEdit}
       canWrite={canWriteLines}
+      lockedReason={lockedReason}
       awaiting={awaitingIds.has(cv.id)}
       onEdit={() => onEditCv(cv)}
       onRemove={() => onRemoveCv(cv)}
@@ -355,10 +381,11 @@ function LineBlock({
           </span>
           {canWriteLines && (
             <div className="flex items-center gap-0.5">
-              <AppTooltip content="Sửa đơn giá / số lượng / ghi chú">
+              <AppTooltip content={lockedReason ?? "Sửa đơn giá / số lượng / ghi chú"}>
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={!!lockedReason}
                   onClick={onEditLine}
                   className={ICON_BTN}
                   aria-label="Sửa đơn giá / số lượng / ghi chú"
@@ -366,11 +393,11 @@ function LineBlock({
                   <Pencil size={14} />
                 </Button>
               </AppTooltip>
-              <AppTooltip content={hasVehicles ? deleteReason : "Xóa dòng dịch vụ"}>
+              <AppTooltip content={deleteBlockedReason ?? "Xóa dòng dịch vụ"}>
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={hasVehicles}
+                  disabled={!!deleteBlockedReason}
                   onClick={onDeleteLine}
                   className={cn(ICON_BTN, "hover:bg-error hover:text-white")}
                   aria-label="Xóa dòng dịch vụ"
@@ -417,11 +444,19 @@ function LineBlock({
       {/* Mỗi dòng có tối đa quantity chỗ; xe chờ thay vẫn giữ chỗ (getLineSlots).
           Cờ allowVehicle tra LIVE từ danh mục (có sẵn trong detail, staff vẫn dùng được);
           không đoán theo tên dịch vụ. Cờ tắt → chặn cả gán xe thay thế */}
-      {canUseVehicleActions && occupied < line.quantity && (
-        <Button variant="outline" size="sm" onClick={onAssign} className="cursor-pointer">
-          <Plus size={14} />
-          Gán xe
-        </Button>
+      {canUseVehicleActions && (
+        <AppTooltip content={assignBlockedReason}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!assignBlockedReason}
+            onClick={onAssign}
+            className="cursor-pointer"
+          >
+            <Plus size={14} />
+            Gán xe
+          </Button>
+        </AppTooltip>
       )}
     </div>
   );
@@ -523,11 +558,13 @@ export function ServiceLinesSection({
 
   // Tên "isActive" giữ nguyên: nghĩa là HĐ còn mở (active hoặc chưa bắt đầu), thao tác như nhau
   const isActive = isContractOpen(contract.status);
-  const canWriteLines = canEdit && isActive;
+  // Quy ước: quyền quyết định HIỆN nút; HĐ đã đóng chỉ làm nút mờ + tooltip lý do (lockedReason)
+  const lockedReason = getContractLockedReason(contract.status);
+  const canWriteLines = canEdit;
   // Thêm dòng cần CẢ contracts.update lẫn service_catalog.view (lấy danh sách để chọn)
-  const canAddService = canWriteLines && hasPermission("service_catalog.view");
+  const canAddService = canEdit && hasPermission("service_catalog.view");
   // Picker xe gọi GET /vehicles → cần vehicles.view
-  const canAssign = canWriteLines && hasPermission("vehicles.view");
+  const canAssign = canEdit && hasPermission("vehicles.view");
 
   const [lineDialogOpen, setLineDialogOpen] = useState(false);
   const [editingLine, setEditingLine] = useState<LineItem | undefined>();
@@ -625,6 +662,7 @@ export function ServiceLinesSection({
           canEdit={canEdit}
           canWriteLines={canWriteLines}
           canAssign={canAssign}
+          lockedReason={lockedReason}
           onEditLine={() => openEditLine(line)}
           onDeleteLine={() => setDeletingLine(line)}
           onAssign={() => setAssigningLine(line)}
@@ -659,10 +697,18 @@ export function ServiceLinesSection({
               {baseLines.length > 0 && <span className="font-normal text-text-secondary"> ({baseLines.length} dòng)</span>}
             </span>
             {canAddService && (
-              <Button variant="outline" size="sm" onClick={() => openAddLine()} className="cursor-pointer">
-                <Plus size={14} />
-                Thêm dịch vụ
-              </Button>
+              <AppTooltip content={lockedReason}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!!lockedReason}
+                  onClick={() => openAddLine()}
+                  className="cursor-pointer"
+                >
+                  <Plus size={14} />
+                  Thêm dịch vụ
+                </Button>
+              </AppTooltip>
             )}
           </div>
 
@@ -683,7 +729,7 @@ export function ServiceLinesSection({
             addendum ? (
               <p className="px-5 py-4 text-[length:var(--fs-sm)] text-text-secondary">
                 Phụ lục chưa có dịch vụ
-                {canAddService
+                {canAddService && !lockedReason
                   ? ". Bấm “Thêm dịch vụ” để lập dòng và gán xe."
                   : canWriteLines
                     ? ". Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
@@ -693,18 +739,27 @@ export function ServiceLinesSection({
               <EmptyState
                 title="Chưa có dịch vụ nào"
                 description={
-                  canAddService
-                    ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
-                    : canWriteLines
+                  canEdit && lockedReason
+                    ? lockedReason
+                    : canAddService
+                      ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
+                      : canWriteLines
                       ? "Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
                       : undefined
                 }
                 action={
                   canAddService ? (
-                    <Button size="sm" onClick={() => openAddLine()} className="cursor-pointer">
-                      <Plus size={14} />
-                      Thêm dịch vụ
-                    </Button>
+                    <AppTooltip content={lockedReason}>
+                      <Button
+                        size="sm"
+                        disabled={!!lockedReason}
+                        onClick={() => openAddLine()}
+                        className="cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        Thêm dịch vụ
+                      </Button>
+                    </AppTooltip>
                   ) : undefined
                 }
               />
@@ -749,7 +804,6 @@ export function ServiceLinesSection({
       <AssignVehicleDialog
         contractId={contractId}
         line={assigningLine}
-        excludeVehicleIds={unreturned.map((v) => v.vehicle.id)}
         replaces={replacementTarget}
         onClose={() => {
           setAssigningLine(undefined);

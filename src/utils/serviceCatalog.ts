@@ -2,14 +2,13 @@ import type { ServiceCatalogItem } from "@/types/serviceCatalog.types";
 
 export const SERVICE_NAME_MAX = 200;
 export const SERVICE_UNIT_MAX = 50;
+export const SERVICE_DESCRIPTION_MAX = 500;
 
 // Đơn vị là văn bản tự do (BE không kiểm soát) → gợi ý để tránh "ngày" / "Ngày" / "ngay"
 export const DEFAULT_UNITS = ["Ngày", "Giờ", "Chuyến", "Tháng", "Lần"];
 
 // BE trim nhưng không gộp khoảng trắng giữa → FE trim + gộp khoảng trắng trước khi gửi
 export const collapseSpaces = (s: string): string => s.trim().replace(/\s+/g, " ");
-
-const fold = (s: string): string => collapseSpaces(s).toLowerCase();
 
 const stripDiacritics = (s: string): string =>
   s
@@ -28,17 +27,8 @@ export const matchesSearch = (text: string, query: string): boolean => {
 export const sortServices = (all: ServiceCatalogItem[]): ServiceCatalogItem[] =>
   [...all].sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
-// BE coi trùng khi giống nhau không phân biệt hoa/thường (409) → chặn luôn.
-// So với toàn bộ mảng đã tải, kể cả dịch vụ đã ẩn; bỏ qua chính nó để vẫn sửa được hoa/thường của tên
-export function findDuplicateService(
-  all: ServiceCatalogItem[],
-  name: string,
-  ignoreId?: number,
-): ServiceCatalogItem | undefined {
-  const target = fold(name);
-  if (!target) return undefined;
-  return all.find((s) => s.id !== ignoreId && fold(s.name) === target);
-}
+// Trùng tên (không phân biệt hoa/thường) do BE kiểm tra → 409 SERVICE_NAME_EXISTS gắn vào ô tên.
+// Màn Danh mục phân trang phía BE nên FE không còn đủ dữ liệu để tự so trùng.
 
 // Mặc định đứng trước để giữ cách viết chuẩn khi gộp không phân biệt hoa thường
 export function collectUnits(all: ServiceCatalogItem[]): string[] {

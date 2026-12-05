@@ -17,6 +17,7 @@ import {
   Contact,
   FileSpreadsheet,
   FileCog,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/shared/AppTooltip";
@@ -94,6 +95,12 @@ const NAV_SYSTEM: NavItem[] = [
     icon: History,
     to: "/audit-logs",
     guard: (_roles, permissions) => permissions.includes("audit.view"),
+  },
+  {
+    label: "Thống kê AI",
+    icon: Sparkles,
+    to: "/ai-usage",
+    guard: (_roles, permissions) => permissions.includes("ai_usage.view"),
   },
 ];
 

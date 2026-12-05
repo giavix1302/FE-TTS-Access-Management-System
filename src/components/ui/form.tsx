@@ -166,8 +166,8 @@ const FormMessage = React.forwardRef<
 })
 FormMessage.displayName = "FormMessage"
 
+// useFormField chỉ dùng nội bộ file này — không export (file component chỉ export component, react-refresh)
 export {
-  useFormField,
   Form,
   FormItem,
   FormLabel,

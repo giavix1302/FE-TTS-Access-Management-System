@@ -34,6 +34,7 @@ import {
   getContacts,
   getContactById,
   linkCustomerContact,
+  type UpdateBusinessCustomerBody,
 } from "@/api/customers.api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,6 +48,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { DateRange } from "@/components/shared/DateRange";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { DataTable } from "@/components/shared/DataTable";
@@ -62,6 +64,7 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useDebounce } from "@/hooks/useDebounce";
 import { QUERY_KEYS } from "@/utils/queryKeys";
+import { normalizeTaxCode, TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
 import { formatDate, formatDateTime, formatCurrency } from "@/utils/format";
 import {
   applyApiErrors,
@@ -106,7 +109,9 @@ const businessEditSchema = z.object({
     .min(1, "Bắt buộc nhập tên viết tắt")
     .max(50)
     .regex(/^[A-Z0-9]+$/, "Chỉ chữ in hoa A–Z và số 0–9"),
-  taxCode: z.string({ error: "Bắt buộc nhập mã số thuế" }).regex(/^\d{10}(\d{3})?$/, "Phải là 10 hoặc 13 số"),
+  // Định dạng chỉ kiểm tra khi MST bị đổi (ở submit): KH cũ có thể đang lưu 13 số liền — BE từ chối dạng này
+  // mỗi khi `taxCode` có trong body, nên không đổi MST thì không gửi
+  taxCode: z.string({ error: "Bắt buộc nhập mã số thuế" }).trim().min(1, "Bắt buộc nhập mã số thuế"),
   taxAddress: z.string().max(500).optional(),
   officeAddress: z.string().max(500).optional(),
   representative: z.string().max(200).optional(),
@@ -196,20 +201,16 @@ function IndividualEditDialog({
       nationalIdIssuePlace: customer.nationalIdIssuePlace ?? "",
       dateOfBirth: customer.dateOfBirth ?? "",
       gender: customer.gender ?? "",
-      nationality: customer.nationality ?? "Việt Nam",
+      // Quốc tịch đã xóa thì BE bỏ key → để trống, không tự điền lại "Việt Nam" rồi lưu ngược lên
+      nationality: customer.nationality ?? "",
       hometown: customer.hometown ?? "",
       permanentAddress: customer.permanentAddress ?? "",
     },
   });
 
   const mutation = useMutation({
-    mutationFn: (body: IndividualEditForm) => {
-      const { gender, ...rest } = body;
-      return updateIndividualCustomer(customer.id, {
-        ...rest,
-        ...(gender ? { gender } : {}),
-      });
-    },
+    // PUT sửa từng phần: chuỗi tùy chọn gửi "" = xóa (kể cả gender — chọn "--" để bỏ giới tính)
+    mutationFn: (body: IndividualEditForm) => updateIndividualCustomer(customer.id, body),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.customers.detail(customer.id),
@@ -453,7 +454,7 @@ function BusinessEditDialog({
   });
 
   const mutation = useMutation({
-    mutationFn: (body: BusinessEditForm) =>
+    mutationFn: (body: UpdateBusinessCustomerBody) =>
       updateBusinessCustomer(customer.id, body),
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -482,7 +483,15 @@ function BusinessEditDialog({
   const formContent = (
     <form
       id="business-edit-form"
-      onSubmit={handleSubmit((d) => mutation.mutate(d))}
+      onSubmit={handleSubmit(({ taxCode, ...rest }) => {
+        // MST không đổi → không gửi (giữ nguyên, kể cả dữ liệu cũ dạng 13 số liền). Đổi thì phải đúng định dạng mới
+        if (taxCode === (customer.taxCode ?? "")) return mutation.mutate(rest);
+        if (!TAX_CODE_PATTERN.test(taxCode)) {
+          setError("taxCode", { message: TAX_CODE_MESSAGE }, { shouldFocus: true });
+          return;
+        }
+        mutation.mutate({ ...rest, taxCode });
+      })}
       className="space-y-3"
     >
       <div>
@@ -520,7 +529,11 @@ function BusinessEditDialog({
           <Label className="text-xs font-medium text-text-secondary">
             Mã số thuế <span className="text-error">*</span>
           </Label>
-          <input {...register("taxCode")} className={`${fieldClass} mt-1`} />
+          {/* Chỉ bỏ khoảng trắng hai đầu, giữ dấu "-" của MST chi nhánh (BE lưu đúng dạng 0303217354-004) */}
+          <input
+            {...register("taxCode", { setValueAs: (v) => (typeof v === "string" ? normalizeTaxCode(v) : v) })}
+            className={`${fieldClass} mt-1`}
+          />
           {errors.taxCode && (
             <p className={errClass}>{errors.taxCode.message}</p>
           )}
@@ -1129,7 +1142,7 @@ export default function CustomerDetailPage() {
       header: "Thời gian",
       cell: ({ row }) => (
         <span className="text-[length:var(--fs-sm)] text-text-secondary">
-          {formatDate(row.original.startDate)} → {formatDate(row.original.endDate)}
+          <DateRange from={row.original.startDate} to={row.original.endDate} />
         </span>
       ),
     },
@@ -1539,19 +1552,20 @@ export default function CustomerDetailPage() {
                       </div>
                         {canUpdateContacts && (
                         <div className="flex shrink-0 gap-2">
-                          {!contact.isPrimary && (
+                          {/* Đã là liên hệ chính: nút mờ + lý do, không ẩn */}
+                          <AppTooltip content={contact.isPrimary ? "Đang là người liên hệ chính" : undefined}>
                             <Button
                               variant="outline"
                               size="sm"
                               className="h-8 cursor-pointer border-border px-2 text-[length:var(--fs-sm)]"
-                              disabled={setPrimaryContactMutation.isPending}
+                              disabled={contact.isPrimary || setPrimaryContactMutation.isPending}
                               onClick={() =>
                                 setPrimaryContactMutation.mutate(contact.id)
                               }
                             >
                               Đặt chính
                             </Button>
-                          )}
+                          </AppTooltip>
                           <AppTooltip content="Sửa người liên hệ">
                             <Button
                               variant="outline"
@@ -1637,7 +1651,7 @@ export default function CustomerDetailPage() {
                       </div>
                       <div className="flex items-center justify-between text-[length:var(--fs-xs)] text-text-secondary">
                         <span>
-                          {formatDate(c.startDate)} → {formatDate(c.endDate)}
+                          <DateRange from={c.startDate} to={c.endDate} />
                         </span>
                         <span className="font-semibold text-text-primary">
                           {formatCurrency(c.totalAmount)}

@@ -545,12 +545,12 @@ function LineTableTab({ catalog }: { catalog?: TemplateVariableCatalog }) {
       <ul className="list-disc space-y-1 pl-5">
         <li>
           <Code>don_vi</Code> nên ghép vào ô khác thay vì để cột riêng:{" "}
-          <Code>{"{{dong_xe.don_gia}}đ/{{dong_xe.don_vi}}"}</Code> → 700.000đ/Ngày;{" "}
-          <Code>{"{{dong_xe.thoi_gian|2so}} {{dong_xe.don_vi|thuong}}"}</Code> → 01 ngày.
+          <Code>{"{{dong_xe.don_gia}}đ/{{dong_xe.don_vi}}"}</Code> cho ra 700.000đ/Ngày;{" "}
+          <Code>{"{{dong_xe.thoi_gian|2so}} {{dong_xe.don_vi|thuong}}"}</Code> cho ra 01 ngày.
         </li>
         <li>
-          Dịch vụ khác thường không có thời gian thuê (<Code>thoi_gian</Code> rỗng) → gộp ô Số lượng + Thời gian, ghép
-          đơn vị vào số lượng: <Code>{"{{dong_khac.so_luong|2so}} {{dong_khac.don_vi|thuong}}"}</Code> → 02 chuyến.
+          Dịch vụ khác thường không có thời gian thuê (<Code>thoi_gian</Code> rỗng), nên gộp ô Số lượng + Thời gian, ghép
+          đơn vị vào số lượng: <Code>{"{{dong_khac.so_luong|2so}} {{dong_khac.don_vi|thuong}}"}</Code> cho ra 02 chuyến.
         </li>
         <li>
           Để <Code>ghi_chu</Code> ở đoạn riêng (Enter xuống dòng): dòng không có ghi chú thì đoạn đó tự bị xóa. Gõ chung

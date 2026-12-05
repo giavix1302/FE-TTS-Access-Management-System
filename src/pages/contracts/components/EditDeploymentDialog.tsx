@@ -82,11 +82,11 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
   }, [editItem, reset]);
 
   const { data: vehiclesRes } = useQuery({
-    queryKey: [...QUERY_KEYS.vehicles.all, { status: "at_yard", forSwap: true }],
-    queryFn: () => getVehicles({ status: "at_yard", page_size: 100 }),
-    enabled: canSwap && !!editItem && !editItem.deployDate,
-    // Xe đã gán vẫn at_yard cho tới khi giao → loại xe đang được giữ cho hợp đồng khác
-    select: (res) => ({ ...res, data: res.data.filter((vehicle) => !vehicle.currentContract) }),
+    // BE chỉ trả xe at_yard chưa có lần giao nào chưa trả. Xe hiện tại của lần giao này cũng đang được giữ
+    // nên không nằm trong danh sách — Select luôn có sẵn mục riêng cho nó
+    queryKey: [...QUERY_KEYS.vehicles.all, { assignable: true, forSwap: true }],
+    queryFn: () => getVehicles({ assignable: true, page_size: 100 }),
+    enabled: canSwap && isContractActive && !!editItem && !editItem.deployDate,
     staleTime: 30_000,
   });
 
@@ -133,7 +133,7 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
       body.workDays = form.workDays;
     }
     if ((form.note ?? "") !== (editItem.note ?? "")) body.note = form.note ?? "";
-    if (!editItem.deployDate && form.vehicleId && form.vehicleId !== editItem.vehicle.id) {
+    if (isContractActive && !editItem.deployDate && form.vehicleId && form.vehicleId !== editItem.vehicle.id) {
       body.vehicleId = form.vehicleId;
     }
     if (Object.keys(body).length === 0) {
@@ -151,7 +151,7 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
         </MobileSheetHeader>
 
         <form onSubmit={onSubmit} noValidate>
-          <MobileSheetBody className="space-y-4">
+          <MobileSheetBody>
             {editItem && (
               <div className="rounded-md bg-bg-page px-3 py-2">
                 <p className="text-[length:var(--fs-sm)] text-text-secondary">Xe</p>
@@ -168,7 +168,7 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
                   control={control}
                   name="vehicleId"
                   render={({ field }) => (
-                    <Select value={String(field.value ?? editItem.vehicle.id)} onValueChange={(value) => field.onChange(Number(value))}>
+                    <Select disabled={!isContractActive} value={String(field.value ?? editItem.vehicle.id)} onValueChange={(value) => field.onChange(Number(value))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value={String(editItem.vehicle.id)}>{editItem.vehicle.model} · {editItem.vehicle.serialNumber}</SelectItem>

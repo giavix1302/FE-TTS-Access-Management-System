@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { FileText } from "lucide-react";
 import {
   Dialog,
@@ -7,20 +7,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FileUpload } from "@/components/shared/FileUpload";
+import { formatAcceptedHint } from "@/utils/fileValidation";
 import { cn } from "@/lib/utils";
 
 // ─── File Preview Panel ────────────────────────────────────────────────────────
 export function FilePreviewPanel({ file }: { file: File }) {
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    setObjectUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
   const isPdf = file.type === "application/pdf";
   const isImage = file.type.startsWith("image/");
+
+  // Blob URL là tài nguyên ngoài React: tạo + gán thẳng `src` qua ref, revoke khi đổi file / unmount.
+  // Không giữ URL trong state (setState đồng bộ trong effect gây render dây chuyền). Mỗi lần effect chạy tạo URL
+  // mới nên StrictMode (chạy effect 2 lần) không dùng lại URL đã revoke.
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const el = isPdf ? iframeRef.current : isImage ? imgRef.current : null;
+    if (!el) return;
+    const url = URL.createObjectURL(file);
+    el.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file, isPdf, isImage]);
   const isOffice =
     file.type ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
@@ -44,16 +50,16 @@ export function FilePreviewPanel({ file }: { file: File }) {
 
       {/* Preview */}
       <div className="flex-1 bg-gray-100 rounded-b-lg overflow-hidden">
-        {isPdf && objectUrl && (
+        {isPdf && (
           <iframe
-            src={objectUrl}
+            ref={iframeRef}
             className="w-full h-full border-0"
             title="PDF preview"
           />
         )}
-        {isImage && objectUrl && (
+        {isImage && (
           <img
-            src={objectUrl}
+            ref={imgRef}
             alt="preview"
             className="w-full h-full object-contain"
           />
@@ -101,6 +107,8 @@ interface TwoColDialogProps {
   existingFileUrl?: string | null;
   /** Upload zone label */
   uploadLabel?: string;
+  /** MIME → nhãn, giới hạn định dạng của ô chọn file (vd lý lịch xe chỉ PDF). Mặc định 5 loại */
+  acceptedTypes?: Record<string, string>;
   /** Left panel content (form + footer) */
   children: React.ReactNode;
 }
@@ -116,13 +124,16 @@ export function TwoColDialog({
   existingFileName,
   existingFileUrl,
   uploadLabel = "Kéo thả hoặc nhấp để chọn file",
+  acceptedTypes,
   children,
 }: TwoColDialogProps) {
   // Show left panel if: edit mode OR file has been selected
   const hasPreview = isEdit || !!file;
-  // Dialog rộng 80vw → 40% dialog = 32vw. Panel trong dùng vw cố định để nội dung không co lại khi panel đang trượt ra
+  // Panel trong dùng bề rộng cố định để nội dung không co lại khi panel đang trượt ra.
+  // Phải trừ padding 2 bên của DialogContent (`sm:p-6` = 3rem): để 32vw thì panel trong rộng hơn cột 40%,
+  // phần dư bị cắt → mất padding phải, ô nhập dính sát đường chia
   const panelWidth = leftWidth ? `${leftWidth}px` : "40%";
-  const innerWidth = leftWidth ? `${leftWidth}px` : "32vw";
+  const innerWidth = leftWidth ? `${leftWidth}px` : "calc((80vw - 3rem) * 0.4 - 1px)"; // 1px = border-r
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -178,10 +189,11 @@ export function TwoColDialog({
                     value={file}
                     onChange={onFileChange}
                     label={uploadLabel}
+                    acceptedTypes={acceptedTypes}
                   />
                 </div>
                 <p className="text-xs text-text-secondary">
-                  PDF, DOCX, XLSX, JPEG, PNG — tối đa 20MB
+                  {formatAcceptedHint(acceptedTypes)}
                 </p>
               </div>
             ) : file ? (

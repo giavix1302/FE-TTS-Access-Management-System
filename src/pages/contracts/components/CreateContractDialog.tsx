@@ -2,17 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import {
-  Building2,
-  User,
-  Sparkles,
-  FileText,
-  Loader2,
-} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AiExtractButton, ExtractSectionHeader, ExtractWarnings } from "@/components/shared/DocumentExtractButton";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FileUpload } from "@/components/shared/FileUpload";
+import { TempFilePreview } from "@/components/shared/TempFilePreview";
 import { DatePicker } from "@/components/shared/DatePicker";
 import {
   MobileSheetDialog,
@@ -36,21 +31,16 @@ import {
   createContract,
 } from "@/api/contracts.api";
 import { extractDocument, uploadDocument } from "@/api/documents.api";
-import {
-  getCustomers,
-  createIndividualCustomer,
-  createBusinessCustomer,
-} from "@/api/customers.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
-import { applyApiErrors, getApiError, getApiErrorMessage } from "@/utils/apiError";
+import { getApiError, getApiErrorMessage } from "@/utils/apiError";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
-import { isValidPhone, normalizePhone, PHONE_INPUT_PATTERN, PHONE_VALIDATION_MESSAGE } from "@/utils/phone";
 import type { ContractAutofillFields, ExtractedCustomerFields } from "@/types/contract.types";
-import { DraftLineItems } from "./DraftLineItems";
-import { CustomerPicker, type CustomerOption } from "./CustomerPicker";
+import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
+import { CustomerPicker } from "@/pages/contracts/components/CustomerPicker";
+import { CreateCustomerModal } from "@/pages/contracts/components/CreateCustomerModal";
 import {
   applyLineItemApiErrors,
   buildLineItemsPayload,
@@ -81,500 +71,6 @@ const contractSchema = z.object({
 
 type ContractForm = z.infer<typeof contractSchema>;
 
-// ─── File Preview ─────────────────────────────────────────────────────────────
-// Xem trước bằng sasUrl của file đã upload tạm (is_temp) — không dùng blob URL cục bộ
-// vì Office Viewer (DOCX/XLSX) là server Microsoft, không đọc được link blob: trong trình duyệt
-function FilePreviewPanel({
-  file,
-  sasUrl,
-  uploading,
-}: {
-  file: File | null;
-  sasUrl: string | null;
-  uploading: boolean;
-}) {
-  if (!file) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 text-text-secondary">
-        <FileText className="h-12 w-12 opacity-30" />
-        <p className="text-sm">Chọn file để xem trước</p>
-      </div>
-    );
-  }
-
-  const isPdf = file.type === "application/pdf";
-  const isImage = file.type.startsWith("image/");
-  const isOffice =
-    file.type ===
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    file.type ===
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-  return (
-    <div className="flex flex-col h-full">
-      {/* File info bar */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-bg-page border-b border-border rounded-t-lg">
-        <FileText className="h-4 w-4 text-primary shrink-0" />
-        <p className="text-xs font-medium text-text-primary truncate flex-1">
-          {file.name}
-        </p>
-        <span className="text-xs text-text-secondary shrink-0">
-          {file.size < 1024 * 1024
-            ? `${(file.size / 1024).toFixed(1)} KB`
-            : `${(file.size / (1024 * 1024)).toFixed(1)} MB`}
-        </span>
-      </div>
-
-      {/* Preview area */}
-      <div className="flex-1 bg-gray-100 rounded-b-lg overflow-hidden">
-        {uploading && (
-          <div className="flex flex-col items-center justify-center h-full gap-2 text-text-secondary">
-            <Loader2 className="h-6 w-6 animate-spin" />
-            <p className="text-sm">Đang tải file...</p>
-          </div>
-        )}
-        {isPdf && sasUrl && (
-          <iframe
-            src={sasUrl}
-            className="w-full h-full border-0"
-            title="PDF preview"
-          />
-        )}
-        {isImage && sasUrl && (
-          <img
-            src={sasUrl}
-            alt="preview"
-            className="w-full h-full object-contain"
-          />
-        )}
-        {isOffice && sasUrl && (
-          <iframe
-            src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(sasUrl)}`}
-            className="w-full h-full border-0"
-            title="Office preview"
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── Create Customer Modal (overlay nằm trên cột trái) ───────────────────────
-function CreateCustomerModal({
-  onClose,
-  onCreated,
-  initialValues,
-}: {
-  onClose: () => void;
-  onCreated: (id: number) => void;
-  initialValues?: ExtractedCustomerFields;
-}) {
-  const queryClient = useQueryClient();
-  const [type, setType] = useState<"business" | "individual">(initialValues?.customerType ?? "business");
-
-  // Business fields
-  const [internationalName, setInternationalName] = useState(initialValues?.companyName ?? "");
-  const [shortName, setShortName] = useState("");
-  const [taxCode, setTaxCode] = useState(initialValues?.taxCode ?? "");
-  const [taxAddress, setTaxAddress] = useState(initialValues?.address ?? "");
-  const [officeAddress, setOfficeAddress] = useState(initialValues?.address ?? "");
-  const [representative, setRepresentative] = useState(initialValues?.representativeName ?? "");
-  const [representativeTitle, setRepresentativeTitle] = useState(initialValues?.representativeTitle ?? "");
-  const [bizPhone, setBizPhone] = useState(normalizePhone(initialValues?.phone ?? ""));
-  const [bizEmail, setBizEmail] = useState(initialValues?.email ?? "");
-
-  // Individual fields
-  const [fullName, setFullName] = useState(initialValues?.fullName ?? "");
-  const [phone, setPhone] = useState(normalizePhone(initialValues?.phone ?? ""));
-  const [cccd, setCccd] = useState(initialValues?.nationalId ?? "");
-  const [email, setEmail] = useState(initialValues?.email ?? "");
-  const [cccdIssueDate, setCccdIssueDate] = useState("");
-  const [cccdIssuePlace, setCccdIssuePlace] = useState("");
-  const [dob, setDob] = useState("");
-  const [permanentAddress, setPermanentAddress] = useState(initialValues?.address ?? "");
-
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  function validate(): boolean {
-    const e: Record<string, string> = {};
-    if (type === "business") {
-      if (!internationalName.trim()) e.internationalName = "Bắt buộc nhập tên công ty";
-      if (!shortName.trim()) e.shortName = "Bắt buộc nhập tên viết tắt";
-      else if (!/^[A-Z0-9]+$/.test(shortName))
-        e.shortName = "Chỉ chữ in hoa A-Z và số 0-9";
-      if (!taxCode.trim()) e.taxCode = "Bắt buộc nhập mã số thuế";
-      else if (!/^\d{10}(\d{3})?$/.test(taxCode))
-        e.taxCode = "Phải là 10 hoặc 13 số";
-      if (!isValidPhone(bizPhone, false)) {
-        e.bizPhone = PHONE_VALIDATION_MESSAGE;
-      }
-    } else {
-      if (!fullName.trim()) e.fullName = "Bắt buộc nhập họ tên";
-      if (!phone.trim()) e.phone = "Bắt buộc nhập số điện thoại";
-      else if (!isValidPhone(phone, true)) e.phone = PHONE_VALIDATION_MESSAGE;
-      if (!cccd.trim()) e.cccd = "Bắt buộc nhập số CCCD";
-      else if (!/^\d{12}$/.test(cccd)) e.cccd = "Phải là 12 số";
-    }
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  }
-
-  const mutation = useMutation({
-    mutationFn: () =>
-      type === "business"
-        ? createBusinessCustomer({
-            internationalName,
-            shortName,
-            taxCode,
-            taxAddress: taxAddress || undefined,
-            officeAddress: officeAddress || undefined,
-            representative: representative || undefined,
-            representativeTitle: representativeTitle || undefined,
-            phone: normalizePhone(bizPhone) || undefined,
-            email: bizEmail || undefined,
-          })
-        : createIndividualCustomer({
-            fullName,
-            phone: normalizePhone(phone),
-            nationalId: cccd,
-            email: email || undefined,
-            nationalIdIssueDate: cccdIssueDate || undefined,
-            nationalIdIssuePlace: cccdIssuePlace || undefined,
-            dateOfBirth: dob || undefined,
-            permanentAddress: permanentAddress || undefined,
-          }),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.customers.all });
-      toast.success("Đã thêm khách hàng");
-      onCreated(res.data.id);
-    },
-    onError: (error) => {
-      applyApiErrors(
-        error,
-        (name: string, { message }) => setErrors((current) => ({ ...current, [name]: message })),
-        {
-          phone: type === "business" ? "bizPhone" : "phone",
-          taxCode: "taxCode",
-          shortName: "shortName",
-          internationalName: "internationalName",
-          fullName: "fullName",
-          nationalId: "cccd",
-        },
-        "Có lỗi xảy ra, vui lòng thử lại",
-      );
-    },
-  });
-
-  function handleSubmit() {
-    if (!validate()) return;
-    mutation.mutate();
-  }
-
-  const fieldClass =
-    "w-full px-3 py-2 text-sm border border-input rounded-md outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 bg-background";
-  const errClass = "text-xs text-error mt-0.5";
-
-  return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:!max-h-[90dvh] sm:max-w-2xl sm:!overflow-hidden sm:p-0">
-      <div className="flex max-h-[90dvh] min-h-0 flex-col overflow-hidden bg-bg-card">
-        {/* Header */}
-        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left">
-          <DialogTitle className="text-base font-semibold text-text-primary">
-            Thêm khách hàng mới
-          </DialogTitle>
-        </DialogHeader>
-
-        {/* Type toggle */}
-        <div className="px-4 pt-3 shrink-0">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setType("business")}
-              className={cn(
-                "flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium border cursor-pointer transition-colors",
-                type === "business"
-                  ? "bg-primary text-white border-primary"
-                  : "bg-bg-page text-text-secondary border-border hover:border-primary hover:text-primary",
-              )}
-            >
-              <Building2 className="h-4 w-4" /> Doanh nghiệp
-            </button>
-            <button
-              type="button"
-              onClick={() => setType("individual")}
-              className={cn(
-                "flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium border cursor-pointer transition-colors",
-                type === "individual"
-                  ? "bg-primary text-white border-primary"
-                  : "bg-bg-page text-text-secondary border-border hover:border-primary hover:text-primary",
-              )}
-            >
-              <User className="h-4 w-4" /> Cá nhân
-            </button>
-          </div>
-        </div>
-
-        {/* Fields */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-          {type === "business" ? (
-            <>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Tên đầy đủ <span className="text-error">*</span>
-                </label>
-                <input
-                  value={internationalName}
-                  onChange={(e) => setInternationalName(e.target.value)}
-                  placeholder="Công ty TNHH ABC"
-                  className={cn(fieldClass, "mt-1")}
-                />
-                {errors.internationalName && (
-                  <p className={errClass}>{errors.internationalName}</p>
-                )}
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Tên viết tắt <span className="text-error">*</span>
-                  </label>
-                  <input
-                    value={shortName}
-                    onChange={(e) => setShortName(e.target.value.toUpperCase())}
-                    placeholder="ABC"
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                  {errors.shortName && (
-                    <p className={errClass}>{errors.shortName}</p>
-                  )}
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Mã số thuế <span className="text-error">*</span>
-                  </label>
-                  <input
-                    value={taxCode}
-                    onChange={(e) => setTaxCode(e.target.value)}
-                    placeholder="0123456789"
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                  {errors.taxCode && (
-                    <p className={errClass}>{errors.taxCode}</p>
-                  )}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Người đại diện
-                </label>
-                <input
-                  value={representative}
-                  onChange={(e) => setRepresentative(e.target.value)}
-                  placeholder="Nguyễn Văn A"
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">Chức vụ người đại diện</label>
-                <input
-                  value={representativeTitle}
-                  onChange={(e) => setRepresentativeTitle(e.target.value)}
-                  placeholder="Giám đốc"
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Điện thoại
-                  </label>
-                  <input
-                    value={bizPhone}
-                    onChange={(e) => {
-                      setBizPhone(e.target.value);
-                      if (errors.bizPhone) setErrors((current) => ({ ...current, bizPhone: "" }));
-                    }}
-                    onBlur={() => setBizPhone(normalizePhone(bizPhone))}
-                    placeholder="0901234567"
-                    inputMode="tel"
-                    pattern={PHONE_INPUT_PATTERN}
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                  {errors.bizPhone && <p className={errClass}>{errors.bizPhone}</p>}
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Email
-                  </label>
-                  <input
-                    value={bizEmail}
-                    onChange={(e) => setBizEmail(e.target.value)}
-                    placeholder="contact@..."
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Địa chỉ đăng ký thuế
-                </label>
-                <input
-                  value={taxAddress}
-                  onChange={(e) => setTaxAddress(e.target.value)}
-                  placeholder="123 Đường ABC..."
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Địa chỉ văn phòng
-                </label>
-                <input
-                  value={officeAddress}
-                  onChange={(e) => setOfficeAddress(e.target.value)}
-                  placeholder="456 Đường XYZ..."
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Họ và tên <span className="text-error">*</span>
-                </label>
-                <input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nguyễn Văn A"
-                  className={cn(fieldClass, "mt-1")}
-                />
-                {errors.fullName && (
-                  <p className={errClass}>{errors.fullName}</p>
-                )}
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Số điện thoại <span className="text-error">*</span>
-                  </label>
-                  <input
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (errors.phone) setErrors((current) => ({ ...current, phone: "" }));
-                    }}
-                    onBlur={() => setPhone(normalizePhone(phone))}
-                    placeholder="0901234567"
-                    inputMode="tel"
-                    pattern={PHONE_INPUT_PATTERN}
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                  {errors.phone && <p className={errClass}>{errors.phone}</p>}
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Email
-                  </label>
-                  <input
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="vana@gmail.com"
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Số CCCD <span className="text-error">*</span>
-                </label>
-                <input
-                  value={cccd}
-                  onChange={(e) => setCccd(e.target.value)}
-                  placeholder="012345678901"
-                  className={cn(fieldClass, "mt-1")}
-                  maxLength={12}
-                />
-                {errors.cccd && <p className={errClass}>{errors.cccd}</p>}
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Ngày cấp CCCD
-                  </label>
-                  <input
-                    type="date"
-                    value={cccdIssueDate}
-                    onChange={(e) => setCccdIssueDate(e.target.value)}
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-text-secondary">
-                    Ngày sinh
-                  </label>
-                  <input
-                    type="date"
-                    value={dob}
-                    onChange={(e) => setDob(e.target.value)}
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Nơi cấp CCCD
-                </label>
-                <input
-                  value={cccdIssuePlace}
-                  onChange={(e) => setCccdIssuePlace(e.target.value)}
-                  placeholder="Cục Cảnh sát QLHC về TTXH"
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-text-secondary">
-                  Địa chỉ thường trú
-                </label>
-                <input
-                  value={permanentAddress}
-                  onChange={(e) => setPermanentAddress(e.target.value)}
-                  placeholder="123 Đường ABC..."
-                  className={cn(fieldClass, "mt-1")}
-                />
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="px-4 py-3 border-t border-border flex justify-end gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            disabled={mutation.isPending}
-            className="cursor-pointer"
-          >
-            Hủy
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={handleSubmit}
-            disabled={mutation.isPending}
-            className="cursor-pointer"
-          >
-            {mutation.isPending ? "Đang lưu..." : "Thêm khách hàng"}
-          </Button>
-        </div>
-      </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 // ─── CreateContractDialog ─────────────────────────────────────────────────────
 interface CreateContractDialogProps {
   open: boolean;
@@ -604,15 +100,6 @@ export function CreateContractDialog({
 
   const { hasPermission } = usePermission();
   const canExtract = hasPermission("extract.use");
-
-  // Query customers (active) cho picker
-  const { data: customersRes } = useQuery({
-    queryKey: [...QUERY_KEYS.customers.all, { forContract: true }],
-    queryFn: () => getCustomers({ is_active: true, page_size: 100 }),
-    enabled: open,
-    staleTime: 60 * 1000,
-  });
-  const customerOptions: CustomerOption[] = customersRes?.data ?? [];
 
   const hasPreview = !!file;
 
@@ -766,43 +253,36 @@ export function CreateContractDialog({
   const formContent = (
     <form
       id="create-contract-form"
-      onSubmit={handleSubmit((d) => {
-        const lineError = validateLineDrafts(lineItems);
-        if (lineError) {
-          toast.error(lineError);
-          return;
-        }
-        mutation.mutate(d);
-      })}
+      onSubmit={handleSubmit(
+        (d) => {
+          const lineError = validateLineDrafts(lineItems);
+          if (lineError) {
+            toast.error(lineError);
+            return;
+          }
+          mutation.mutate(d);
+        },
+        // Lỗi validate khi đang ở tab Tài liệu (mobile) → chuyển sang tab Thông tin để thấy lỗi
+        () => setMobileTab("form"),
+      )}
       // Desktop bỏ padding trái để nội dung thẳng hàng với tiêu đề dialog; mobile giữ px-5
       className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
     >
               {/* AI extract */}
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium uppercase tracking-wide">
-                  Thông tin hợp đồng
-                </p>
-                {canExtract && <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!uploadedDoc || uploading || extracting || extractUnavailable}
-                  onClick={handleExtractContract}
-                  className="h-7 text-xs gap-1.5 cursor-pointer"
-                >
-                  {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  {extracting ? "AI đang đọc..." : "Nhập từ file hợp đồng"}
-                </Button>}
-              </div>
+              <ExtractSectionHeader
+                title="Thông tin hợp đồng"
+                action={
+                  canExtract && (
+                    <AiExtractButton
+                      extracting={extracting}
+                      disabled={!uploadedDoc || uploading || extractUnavailable}
+                      onClick={handleExtractContract}
+                    />
+                  )
+                }
+              />
 
-              {extractWarnings.length > 0 && (
-                <div className="rounded-md border border-warning/30 bg-warning-light px-3 py-2 text-xs text-warning">
-                  <p className="font-medium">Cần kiểm tra lại:</p>
-                  <ul className="mt-1 list-disc space-y-1 pl-4">
-                    {extractWarnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}
-                  </ul>
-                </div>
-              )}
+              <ExtractWarnings warnings={extractWarnings} />
 
               <div className="space-y-1.5">
                 <Label className="text-sm">Số hợp đồng</Label>
@@ -827,7 +307,6 @@ export function CreateContractDialog({
                         setExtractedCustomer(undefined);
                         setShowCreateCustomer(true);
                       }}
-                      options={customerOptions}
                     />
                   )}
                 />
@@ -918,7 +397,13 @@ export function CreateContractDialog({
       <Button type="button" variant="outline" onClick={handleClose} className="cursor-pointer">
         Hủy
       </Button>
-      <Button type="submit" form="create-contract-form" disabled={mutation.isPending || uploading || extracting} className="cursor-pointer">
+      {/* Chưa chọn file → chưa có form (mobile: tab Thông tin còn khóa) */}
+      <Button
+        type="submit"
+        form="create-contract-form"
+        disabled={mutation.isPending || uploading || extracting || !file}
+        className="cursor-pointer"
+      >
         {mutation.isPending ? "Đang tạo..." : uploading ? "Đang tải file..." : "Tạo hợp đồng"}
       </Button>
     </>
@@ -978,23 +463,22 @@ export function CreateContractDialog({
           </div>
 
           <MobileSheetBody>
-            {mobileTab === "document" ? (
+            {mobileTab === "document" && (
               <div className="flex flex-col gap-4 p-4">
                 <FileUpload value={file} onChange={handleFileChange} label="Kéo thả hoặc nhấp để chọn file hợp đồng" />
-                {file && <FilePreviewPanel file={file} sasUrl={uploadedDoc?.sasUrl ?? null} uploading={uploading} />}
+                {file && <TempFilePreview file={file} sasUrl={uploadedDoc?.sasUrl ?? null} uploading={uploading} />}
               </div>
-            ) : (
-              <>
-                {showCreateCustomer && (
-                  <CreateCustomerModal
-                    initialValues={extractedCustomer}
-                    onClose={() => setShowCreateCustomer(false)}
-                    onCreated={(id) => { setValue("customer_id", id); setShowCreateCustomer(false); }}
-                  />
-                )}
-                {formContent}
-              </>
             )}
+            {showCreateCustomer && (
+              <CreateCustomerModal
+                initialValues={extractedCustomer}
+                onClose={() => setShowCreateCustomer(false)}
+                onCreated={(id) => { setValue("customer_id", id); setShowCreateCustomer(false); }}
+              />
+            )}
+            {/* Form luôn mount khi đã có file (chỉ ẩn ở tab Tài liệu): nút "Tạo hợp đồng" ở footer trỏ tới form
+                qua id, form không có trong DOM thì bấm không làm gì */}
+            {file && <div className={mobileTab === "form" ? "contents" : "hidden"}>{formContent}</div>}
           </MobileSheetBody>
 
           <MobileSheetFooter>
@@ -1055,7 +539,7 @@ export function CreateContractDialog({
               hasPreview ? "pt-4 pl-4" : "p-8",
             )}
           >
-            {!hasPreview ? uploadPanel : <FilePreviewPanel file={file} sasUrl={uploadedDoc?.sasUrl ?? null} uploading={uploading} />}
+            {!hasPreview ? uploadPanel : <TempFilePreview file={file} sasUrl={uploadedDoc?.sasUrl ?? null} uploading={uploading} />}
           </div>
         </div>
       </DialogContent>

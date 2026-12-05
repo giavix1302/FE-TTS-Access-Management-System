@@ -35,7 +35,7 @@ import { getIncidents, createIncident, updateIncident } from '@/api/contracts.ap
 import { QUERY_KEYS } from '@/utils/queryKeys'
 import { formatCurrency, formatDate, formatDateTime, toDateOnly } from '@/utils/format'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
-import { isContractOpen } from '@/constants/contractStatus'
+import { getContractLockedReason } from '@/constants/contractStatus'
 import { applyApiErrors, getApiError, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import type { ContractStatus, ContractVehicle, CreatableIncidentType, Incident, IncidentType, ChargedTo } from '@/types/contract.types'
 
@@ -74,7 +74,7 @@ const incidentCreateSchema = z.object({
   contractVehicleId: z.number({ error: 'Bắt buộc chọn xe' }).min(1, 'Bắt buộc chọn xe'),
   incidentDate: z.string({ error: 'Bắt buộc chọn ngày sự cố' }).min(1, 'Bắt buộc chọn ngày sự cố'),
   incidentType: z.enum(['replacement', 'repair_onsite'], { error: 'Bắt buộc chọn loại sự cố' }),
-  description: z.string({ error: 'Bắt buộc nhập mô tả' }).min(1, 'Bắt buộc nhập mô tả').max(1000),
+  description: z.string({ error: 'Bắt buộc nhập mô tả' }).trim().min(1, 'Bắt buộc nhập mô tả').max(1000),
   downtimeDays: z.number().nullable().optional(),
   costAmount: z.number().nullable().optional(),
   chargedTo: z.enum(['customer', 'company']).nullable().optional(),
@@ -82,7 +82,7 @@ const incidentCreateSchema = z.object({
 })
 
 const incidentEditSchema = z.object({
-  description: z.string({ error: 'Bắt buộc nhập mô tả' }).min(1, 'Bắt buộc nhập mô tả').max(1000),
+  description: z.string({ error: 'Bắt buộc nhập mô tả' }).trim().min(1, 'Bắt buộc nhập mô tả').max(1000),
   downtimeDays: z.number().nullable().optional(),
   costAmount: z.number().nullable().optional(),
   chargedTo: z.enum(['customer', 'company']).nullable().optional(),
@@ -143,8 +143,11 @@ function IncidentDialog({
     mutationFn: (body: IncidentCreateForm | IncidentEditForm) => {
       if (isEdit) {
         const editBody = body as IncidentEditForm
+        // PUT sửa từng phần: chargedTo null = giữ nguyên → chọn "Không xác định" phải gửi "" để xóa.
+        // resolvedAt là ngoại lệ: null = bỏ đánh dấu đã xử lý
         return updateIncident(contractId, editItem!.id, {
           ...editBody,
+          chargedTo: editBody.chargedTo ?? '',
           resolvedAt: editBody.resolvedAt ?? null,
         })
       }
@@ -187,7 +190,16 @@ function IncidentDialog({
   })
 
   const handleCreate = createForm.handleSubmit((d) => mutation.mutate(d))
-  const handleEdit = editForm.handleSubmit((d) => mutation.mutate(d))
+  const handleEdit = editForm.handleSubmit((d) => {
+    // BE không xóa được số đã nhập (null = giữ nguyên) → báo tại ô thay vì lưu "thành công" mà số cũ vẫn còn
+    const cleared = (['downtimeDays', 'costAmount'] as const).filter(
+      (f) => editItem?.[f] != null && d[f] == null,
+    )
+    cleared.forEach((f, i) =>
+      editForm.setError(f, { message: 'Không xóa trống được, nhập 0 hoặc giá trị khác' }, { shouldFocus: i === 0 }),
+    )
+    if (cleared.length === 0) mutation.mutate(d)
+  })
 
   return (
     <MobileSheetDialog open={open} onOpenChange={onOpenChange}>
@@ -198,7 +210,7 @@ function IncidentDialog({
 
         {isEdit ? (
           <form onSubmit={handleEdit}>
-            <MobileSheetBody className="space-y-4">
+            <MobileSheetBody>
               <div className="grid grid-cols-2 gap-4 bg-gray-50 rounded-md p-3 text-sm">
                 <div>
                   <p className="text-xs text-text-secondary">Xe</p>
@@ -283,7 +295,7 @@ function IncidentDialog({
           </form>
         ) : (
           <form onSubmit={handleCreate}>
-            <MobileSheetBody className="space-y-4">
+            <MobileSheetBody>
               <div className="space-y-1">
                 <Label>Xe <span className="text-error">*</span></Label>
                 <Controller
@@ -482,20 +494,24 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
   })
   const incidents: Incident[] = data?.data ?? []
   const reportableVehicles = contractVehicles.filter(canReportIncident)
+  // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng (BE chặn sự cố, CONTRACT_NOT_ACTIVE) → nút mờ + lý do
+  const lockedReason = getContractLockedReason(contractStatus)
+  const addBlockedReason =
+    lockedReason ?? (reportableVehicles.length === 0 ? 'Chỉ ghi sự cố cho xe đã xuất bãi và chưa trả' : undefined)
 
   const openAdd = () => { setEditingItem(undefined); setDialogOpen(true) }
   const openEdit = (item: Incident) => { setEditingItem(item); setDialogOpen(true) }
 
   return (
     <div className="mt-4 space-y-3 rounded-lg border border-border bg-bg-card p-5">
-      {canEdit && isContractOpen(contractStatus) && (
+      {canEdit && (
         <div className="flex items-center justify-end">
-          <AppTooltip content={reportableVehicles.length === 0 ? 'Chỉ ghi sự cố cho xe đã xuất bãi và chưa trả' : undefined}>
+          <AppTooltip content={addBlockedReason}>
             <Button
               variant="outline"
               size="sm"
               onClick={openAdd}
-              disabled={reportableVehicles.length === 0}
+              disabled={!!addBlockedReason}
               className="cursor-pointer"
             >
               <Plus size={14} />
@@ -586,18 +602,21 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
               >
                 Đóng
               </Button>
-              {canEdit && isContractOpen(contractStatus) && (
-                <Button
-                  type="button"
-                  onClick={() => {
-                    openEdit(detailItem)
-                    setDetailItem(undefined)
-                  }}
-                  className="cursor-pointer"
-                >
-                  <Pencil size={14} />
-                  Sửa
-                </Button>
+              {canEdit && (
+                <AppTooltip content={lockedReason}>
+                  <Button
+                    type="button"
+                    disabled={!!lockedReason}
+                    onClick={() => {
+                      openEdit(detailItem)
+                      setDetailItem(undefined)
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <Pencil size={14} />
+                    Sửa
+                  </Button>
+                </AppTooltip>
               )}
             </MobileSheetFooter>
           </MobileSheetContent>

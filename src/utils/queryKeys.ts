@@ -41,6 +41,8 @@ export const QUERY_KEYS = {
   companySettings: ["company-settings"] as const,
   serviceCatalog: {
     all: ["service-catalog"] as const,
+    // Màn Danh mục (lọc + phân trang phía BE). Ô chọn dịch vụ dùng `all` (không phân trang)
+    list: (params: object) => ["service-catalog", "list", params] as const,
   },
   roles: {
     all: ["roles"] as const,
@@ -52,6 +54,10 @@ export const QUERY_KEYS = {
   auditLogs: {
     all: ["audit-logs"] as const,
     detail: (id: number) => ["audit-logs", id] as const,
+  },
+  aiUsage: {
+    all: ["ai-usage"] as const,
+    report: (params: object) => ["ai-usage", "report", params] as const,
   },
   quotations: {
     all: ["quotations"] as const,

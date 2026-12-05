@@ -21,11 +21,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AuditLogDetailDialog } from "./components/AuditLogDetailDialog";
+import { AuditLogDetailDialog } from "@/pages/audit-logs/components/AuditLogDetailDialog";
 import {
   AUDIT_ROW_GRID,
   AuditLogGroupRow,
-} from "./components/AuditLogGroupRow";
+} from "@/pages/audit-logs/components/AuditLogGroupRow";
 
 const PAGE_SIZE = 20;
 

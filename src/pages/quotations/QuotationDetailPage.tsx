@@ -8,7 +8,6 @@ import {
   Building2,
   FilePlus2,
   FileSpreadsheet,
-  MapPin,
   Pencil,
   RefreshCw,
   ShieldOff,
@@ -16,22 +15,25 @@ import {
   User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { FileCard, PreviewModal } from "@/components/shared/FileCard";
+import { InfoField, InfoSectionTitle } from "@/components/shared/InfoField";
+import { getCustomerById } from "@/api/customers.api";
 import { deleteQuotation, getQuotationById } from "@/api/quotations.api";
-import { getCustomerTypeBadge } from "@/constants/customerType";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
 import { getApiError, getApiErrorStatus } from "@/utils/apiError";
-import { formatCurrency, formatDate, formatDateTime } from "@/utils/format";
+import { formatCurrency, formatDate, formatDateTime, formatIssueDate } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
+import type { CustomerDetail } from "@/types/customer.types";
 import type { QuotationDetail, QuotationLineItem } from "@/types/quotation.types";
-import { QuotationFileChip } from "./components/QuotationFileChip";
-import { QuotationFormDialog } from "./components/QuotationFormDialog";
-import { GenerateFileDialog } from "./components/GenerateFileDialog";
-import { ShareLinkCard } from "./components/ShareLinkCard";
+import { QuotationFileChip } from "@/pages/quotations/components/QuotationFileChip";
+import { QuotationFormDialog } from "@/pages/quotations/components/QuotationFormDialog";
+import { GenerateFileDialog } from "@/pages/quotations/components/GenerateFileDialog";
+import { ShareLinkCard } from "@/pages/quotations/components/ShareLinkCard";
 
 const cardHeader = "flex items-center justify-between gap-2 border-b border-border px-5 py-3";
 const cardTitle = "text-[length:var(--fs-base)] font-semibold text-text-primary";
@@ -104,6 +106,64 @@ function LineItemsTable({ lines }: { lines: QuotationLineItem[] }) {
   );
 }
 
+// ─── Khách hàng ───────────────────────────────────────────────────────────────
+// Cùng bố cục với card "Thông tin hợp đồng" (ContractTab). Báo giá chỉ trả customer brief (tên) → có quyền
+// customers.view thì tải thêm chi tiết KH để hiện MST / đại diện / địa chỉ…; không có quyền hoặc lỗi → chỉ hiện tên
+function QuotationCustomerInfo({
+  brief,
+  detail,
+  onOpenCustomer,
+}: {
+  brief: QuotationDetail["customer"];
+  detail?: CustomerDetail;
+  onOpenCustomer?: () => void;
+}) {
+  const isBusiness = brief.customerType === "business";
+  const Icon = isBusiness ? Building2 : User;
+  return (
+    <div className="space-y-3">
+      <InfoSectionTitle
+        icon={<Icon size={13} className="shrink-0" />}
+        action={
+          onOpenCustomer && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onOpenCustomer}
+              className="h-7 cursor-pointer px-2 text-xs text-primary hover:bg-primary-light hover:text-primary"
+            >
+              Xem khách hàng
+            </Button>
+          )
+        }
+      >
+        {isBusiness ? "Khách hàng doanh nghiệp" : "Khách hàng cá nhân"}
+      </InfoSectionTitle>
+      {detail?.customerType === "business" ? (
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+          <InfoField label="Tên công ty" value={detail.internationalName} wide />
+          <InfoField label="Mã số thuế" value={detail.taxCode} />
+          <InfoField label="Người đại diện" value={detail.representative} />
+          <InfoField label="Địa chỉ" value={detail.officeAddress || detail.taxAddress} wide />
+        </div>
+      ) : detail?.customerType === "individual" ? (
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+          <InfoField label="Họ tên" value={detail.fullName} wide />
+          <InfoField label="Số CCCD" value={detail.nationalId} />
+          <InfoField label="Ngày cấp" value={formatIssueDate(detail.nationalIdIssueDate)} />
+          <InfoField label="Nơi cấp" value={detail.nationalIdIssuePlace} wide />
+          <InfoField label="Quê quán" value={detail.hometown} wide />
+          <InfoField label="Địa chỉ thường trú" value={detail.permanentAddress} wide />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+          <InfoField label={isBusiness ? "Tên công ty" : "Họ tên"} value={brief.displayName} wide />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -135,6 +195,16 @@ export default function QuotationDetailPage() {
     meta: { silentError: true },
   });
   const quotation = data?.data;
+
+  // Chi tiết KH cho khối "Khách hàng" — lỗi thì im lặng, khối tự lùi về chỉ hiện tên
+  const customerId = quotation?.customer.id;
+  const { data: customerRes } = useQuery({
+    queryKey: QUERY_KEYS.customers.detail(customerId ?? 0),
+    queryFn: () => getCustomerById(customerId!),
+    enabled: canViewCustomer && customerId != null,
+    meta: { silentError: true },
+  });
+  const customerDetail = customerRes?.data;
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteQuotation(quotationId),
@@ -232,8 +302,6 @@ export default function QuotationDetailPage() {
     );
   }
 
-  const customerBadge = getCustomerTypeBadge(quotation.customer.customerType);
-  const CustomerIcon = quotation.customer.customerType === "business" ? Building2 : User;
   const doc = quotation.document;
 
   return (
@@ -257,30 +325,18 @@ export default function QuotationDetailPage() {
               </div>
             </div>
           </div>
-          {(canUpdate || canDelete) && (
+          {/* Sửa nằm ở header card "Thông tin báo giá" (giống card "Thông tin hợp đồng") */}
+          {canDelete && (
             <div className="flex shrink-0 gap-2">
-              {canUpdate && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={openEdit}
-                  className="flex-1 cursor-pointer gap-1.5 hover:bg-primary-light hover:text-primary sm:flex-none"
-                >
-                  <Pencil size={14} />
-                  Sửa
-                </Button>
-              )}
-              {canDelete && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDeleteOpen(true)}
-                  className="flex-1 cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:flex-none"
-                >
-                  <Trash2 size={14} />
-                  Xóa
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteOpen(true)}
+                className="flex-1 cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:flex-none"
+              >
+                <Trash2 size={14} />
+                Xóa
+              </Button>
             </div>
           )}
         </div>
@@ -288,61 +344,42 @@ export default function QuotationDetailPage() {
 
       {/* ── Nội dung: 2 cột từ xl ── */}
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {/* Trái — Thông tin */}
+        {/* Trái — Thông tin. Cùng bố cục với card "Thông tin hợp đồng" (ContractTab) */}
         <div className="overflow-hidden rounded-lg border border-border bg-bg-card">
-          <div className={cardHeader}>
-            <h2 className={cardTitle}>Thông tin báo giá</h2>
+          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
+            <span className="font-medium text-text-primary">Thông tin báo giá</span>
+            {canUpdate && (
+              <Button variant="outline" size="sm" onClick={openEdit} className="cursor-pointer">
+                <Pencil size={14} />
+                Chỉnh sửa
+              </Button>
+            )}
           </div>
-          <div className="space-y-4 p-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <p className="text-[length:var(--fs-sm)] text-text-secondary">Khách hàng</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CustomerIcon className="h-4 w-4 shrink-0 text-text-secondary" />
-                  {canViewCustomer ? (
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/customers/${quotation.customer.id}`)}
-                      className="cursor-pointer text-left font-medium text-text-primary hover:text-primary hover:underline"
-                    >
-                      {quotation.customer.displayName}
-                    </button>
-                  ) : (
-                    <span className="font-medium text-text-primary">{quotation.customer.displayName}</span>
-                  )}
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${customerBadge.className}`}>
-                    {customerBadge.label}
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-[length:var(--fs-sm)] text-text-secondary">Địa điểm công trường</p>
-                <p className="flex items-start gap-1.5 text-text-primary">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" />
-                  <span className="break-words">{quotation.siteAddress}</span>
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-[length:var(--fs-sm)] text-text-secondary">Người tạo</p>
-                <p className="text-text-primary">
-                  {quotation.createdBy?.fullName ?? "—"}
-                  <span className="text-text-secondary"> · {formatDateTime(quotation.createdAt)}</span>
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-[length:var(--fs-sm)] text-text-secondary">Cập nhật lúc</p>
-                <p className="text-text-primary">{formatDateTime(quotation.updatedAt)}</p>
-              </div>
+          <div className="p-5">
+            <QuotationCustomerInfo
+              brief={quotation.customer}
+              detail={customerDetail}
+              onOpenCustomer={
+                canViewCustomer ? () => navigate(`/customers/${quotation.customer.id}`) : undefined
+              }
+            />
+
+            <Separator className="my-4" />
+            <InfoSectionTitle className="mb-3">Báo giá</InfoSectionTitle>
+            <div className="grid grid-cols-2 gap-x-8 gap-y-3">
+              <InfoField label="Ngày báo giá" value={formatDate(quotation.quotationDate)} />
+              <InfoField label="Người tạo" value={quotation.createdBy?.fullName} hint={formatDateTime(quotation.createdAt)} />
+              <InfoField label="Cập nhật lúc" value={formatDateTime(quotation.updatedAt)} />
+              <InfoField label="Địa chỉ công trường" value={quotation.siteAddress} wide />
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-text-primary">Dịch vụ</p>
-              <div className="overflow-hidden rounded-lg border border-border px-3 md:px-0">
-                <LineItemsTable lines={quotation.lineItems} />
-              </div>
+            <Separator className="my-4" />
+            <InfoSectionTitle className="mb-3">Dịch vụ</InfoSectionTitle>
+            <div className="overflow-hidden rounded-lg border border-border px-3 md:px-0">
+              <LineItemsTable lines={quotation.lineItems} />
             </div>
 
-            <div className="ml-auto max-w-sm space-y-1.5 rounded-lg bg-primary-light px-4 py-3 text-[length:var(--fs-sm)]">
+            <div className="ml-auto mt-4 max-w-sm space-y-1.5 rounded-lg bg-primary-light px-4 py-3 text-[length:var(--fs-sm)]">
               <div className="flex justify-between text-text-secondary">
                 <span>Tạm tính</span>
                 <span className="font-medium text-text-primary">{formatCurrency(quotation.subtotal)}</span>

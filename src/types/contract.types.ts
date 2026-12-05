@@ -1,4 +1,5 @@
 import type { VehicleStatus } from '@/types/vehicle.types'
+import type { RecordSyncResult, SyncLine, SyncTotals } from '@/types/sync.types'
 
 export type ContractStatus = 'not_started' | 'active' | 'completed' | 'cancelled'
 // breakdown: chỉ còn ở dữ liệu cũ (BE sẽ đổi sang repair_onsite bằng SQL) → giữ để hiển thị, không tạo mới được
@@ -151,10 +152,12 @@ export interface CreateIncidentInput {
 
 export interface UpdateIncidentInput {
   description?: string
+  /** null / không gửi = giữ nguyên (số đã nhập không xóa về trống được) */
   downtimeDays?: number | null
   costAmount?: number | null
-  chargedTo?: ChargedTo | null
-  /** BE yêu cầu luôn gửi field này; null nghĩa là chủ động đánh dấu chưa xử lý. */
+  /** null / không gửi = giữ nguyên, "" = xóa */
+  chargedTo?: ChargedTo | '' | null
+  /** Ngoại lệ của PUT sửa từng phần: null = bỏ đánh dấu đã xử lý. */
   resolvedAt: string | null
 }
 
@@ -253,6 +256,8 @@ export interface ServiceBrief {
   name: string
   units: string[]
   allowVehicle: boolean
+  /** false → dòng không nhập thời gian; dòng cũ đã có `duration` thì chỉ đọc (đổi/xóa → 400) */
+  allowDuration: boolean
 }
 
 export interface LineItem {
@@ -369,6 +374,7 @@ export type ExtractDocumentType =
   | 'invoice'
   | 'insurance'
   | 'inspection'
+  | 'vehicle'
 
 export interface ExtractMetadata {
   characterCount: number
@@ -430,6 +436,8 @@ export interface ExtractedLineItem {
   serviceId: number
   serviceName: string
   allowVehicle: boolean
+  /** false → BE luôn trả duration null (kèm cảnh báo trong warnings) */
+  allowDuration: boolean
   unit: string
   quantity?: number
   duration?: number
@@ -477,4 +485,23 @@ export interface InvoiceAutofillFields {
   taxAmount?: number
   totalAmount?: number
   note?: string
+}
+
+// ─── Đồng bộ HĐ từ file (POST /contracts/{id}/sync/extract) ──────────────────
+// Phần chung (fields / lineItems / totals) ở types/sync.types.ts. Chỉ so phần HĐ gốc, không có dòng phụ lục.
+
+export interface ContractSyncCustomer {
+  status: 'same' | 'different' | 'not_found'
+  current?: { id: number; name: string }
+  fromFile?: ExtractedCustomerFields
+  /** Chỉ có khi different và bên thuê trùng một khách khác trong hệ thống */
+  matchedCustomerId?: number
+  matchedCustomerName?: string
+}
+
+export interface ContractSyncResult extends RecordSyncResult {
+  contractId: number
+  customer: ContractSyncCustomer
+  lineItems: SyncLine[]
+  totals: SyncTotals
 }

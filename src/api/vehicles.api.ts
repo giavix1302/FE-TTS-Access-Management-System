@@ -1,5 +1,8 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
+import { postSyncExtract } from "@/api/documents.api";
 import type {
+  UpdateInspectionBody,
+  UpdateInsuranceBody,
   CreateInspectionBody,
   CreateInsuranceBody,
   CreateVehicleBody,
@@ -18,8 +21,20 @@ import type {
 
 // Spec: docs/docs-be/vehicle_fe.md — query string snake_case, body camelCase
 
-export const getVehicles = (params?: VehicleListParams): Promise<VehicleListResponse> =>
-  axiosInstance.get("/vehicles", { params }).then((r) => r.data);
+// axios mặc định nối mảng thành `exclude_ids[]=1` → BE cần chuỗi "1,2,3", tối đa 200 id
+const MAX_EXCLUDE_IDS = 200;
+
+export const getVehicles = (params?: VehicleListParams): Promise<VehicleListResponse> => {
+  const { exclude_ids, ...rest } = params ?? {};
+  return axiosInstance
+    .get("/vehicles", {
+      params: {
+        ...rest,
+        ...(exclude_ids?.length ? { exclude_ids: exclude_ids.slice(0, MAX_EXCLUDE_IDS).join(",") } : {}),
+      },
+    })
+    .then((r) => r.data);
+};
 
 export const getVehicleById = (id: number): Promise<{ data: VehicleDetail }> =>
   axiosInstance.get(`/vehicles/${id}`).then((r) => r.data);
@@ -31,9 +46,13 @@ export const getVehicleByQr = (qrCode: string): Promise<{ data: VehicleDetail }>
 export const createVehicle = (body: CreateVehicleBody): Promise<{ data: { id: number } }> =>
   axiosInstance.post("/vehicles", body).then((r) => r.data);
 
-// PUT ghi đè toàn bộ — field thông số null = xóa giá trị; bỏ lat/lng = giữ vị trí cũ
-export const updateVehicle = (id: number, body: VehicleUpsertBody) =>
+// PUT sửa từng phần — không gửi key = giữ nguyên; bỏ lat/lng = giữ vị trí cũ.
+// serialNumber: BE trim + in hoa; "" → 400; trùng xe khác (kể cả xe đã xóa) → 400/409 SERIAL_NUMBER_ALREADY_EXISTS
+export const updateVehicle = (id: number, body: Partial<VehicleUpsertBody> & { serialNumber?: string }) =>
   axiosInstance.put(`/vehicles/${id}`, body).then((r) => r.data);
+
+// Đồng bộ từ file (AI): luôn so với file lý lịch ĐANG GẮN (không nhận documentId) → thay file trước rồi mới gọi
+export const syncExtractVehicle = (id: number) => postSyncExtract(`/vehicles/${id}/sync/extract`);
 
 export const deleteVehicle = (id: number) =>
   axiosInstance.delete(`/vehicles/${id}`).then((r) => r.data);
@@ -63,25 +82,41 @@ export const updateVehicleLocation = (
 export const regenerateVehicleQrCode = (id: number): Promise<{ data: { qrCode: string } }> =>
   axiosInstance.post(`/vehicles/${id}/qr-code/regenerate`).then((r) => r.data);
 
-// --- Insurance (không có PUT — sai thì xóa rồi tạo lại) ---
+// --- Insurance ---
 export const getVehicleInsurance = (id: number): Promise<{ data: InsuranceRecord[] }> =>
   axiosInstance.get(`/vehicles/${id}/insurance`).then((r) => r.data);
 
 export const createVehicleInsurance = (id: number, body: CreateInsuranceBody) =>
   axiosInstance.post(`/vehicles/${id}/insurance`, body).then((r) => r.data);
 
+// Sửa từng phần (200 không có data → GET lại). "" xóa insuranceNumber/provider; ngày chỉ đổi, không xóa.
+// Hết hạn không sau ngày cấp (sau khi gộp dữ liệu đang lưu) → 400 VALIDATION_ERROR field expiryDate.
+// documentId: file loại insurance (file tạm thì phải do chính người đó upload). Đổi expiryDate → BE tạo lại nhắc hết hạn
+export const updateVehicleInsurance = (vehicleId: number, insId: number, body: UpdateInsuranceBody) =>
+  axiosInstance.put(`/vehicles/${vehicleId}/insurance/${insId}`, body).then((r) => r.data);
+
 export const deleteVehicleInsurance = (vehicleId: number, insId: number) =>
   axiosInstance.delete(`/vehicles/${vehicleId}/insurance/${insId}`).then((r) => r.data);
 
-// --- Inspection (không có PUT) ---
+export const syncExtractInsurance = (vehicleId: number, insId: number, documentId?: number) =>
+  postSyncExtract(`/vehicles/${vehicleId}/insurance/${insId}/sync/extract`, documentId);
+
+// --- Inspection ---
 export const getVehicleInspection = (id: number): Promise<{ data: InspectionRecord[] }> =>
   axiosInstance.get(`/vehicles/${id}/inspection`).then((r) => r.data);
 
 export const createVehicleInspection = (id: number, body: CreateInspectionBody) =>
   axiosInstance.post(`/vehicles/${id}/inspection`, body).then((r) => r.data);
 
+// Giống bảo hiểm: "" xóa inspectionNumber; ngày chỉ đổi; documentId là file loại inspection
+export const updateVehicleInspection = (vehicleId: number, inspId: number, body: UpdateInspectionBody) =>
+  axiosInstance.put(`/vehicles/${vehicleId}/inspection/${inspId}`, body).then((r) => r.data);
+
 export const deleteVehicleInspection = (vehicleId: number, insId: number) =>
   axiosInstance.delete(`/vehicles/${vehicleId}/inspection/${insId}`).then((r) => r.data);
+
+export const syncExtractInspection = (vehicleId: number, inspId: number, documentId?: number) =>
+  postSyncExtract(`/vehicles/${vehicleId}/inspection/${inspId}/sync/extract`, documentId);
 
 // --- Images ---
 export const getVehicleImages = (id: number): Promise<{ data: VehicleImagesData }> =>

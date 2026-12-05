@@ -1,14 +1,17 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 import type { ApiResponse } from "@/types/common.types";
 import type {
   CreateServiceInput,
   ServiceCatalogItem,
+  ServiceCatalogListResponse,
+  ServiceCatalogParams,
   UpdateServiceInput,
 } from "@/types/serviceCatalog.types";
 
-// Trả toàn bộ dịch vụ (cả đã ẩn), không phân trang, không meta → tìm/lọc phía FE
-export const getServiceCatalog = (): Promise<ApiResponse<ServiceCatalogItem[]>> =>
-  axiosInstance.get("/service-catalog").then((r) => r.data);
+// Màn Danh mục: truyền search / allow_vehicle / page / page_size (BE lọc + phân trang).
+// Ô chọn dịch vụ (dòng HĐ, báo giá): không truyền page → BE trả toàn bộ dịch vụ còn lại, đã sắp theo tên
+export const getServiceCatalog = (params?: ServiceCatalogParams): Promise<ServiceCatalogListResponse> =>
+  axiosInstance.get("/service-catalog", { params }).then((r) => r.data);
 
 export const getServiceCatalogById = (id: number): Promise<ApiResponse<ServiceCatalogItem>> =>
   axiosInstance.get(`/service-catalog/${id}`).then((r) => r.data);
@@ -24,9 +27,7 @@ export const updateServiceCatalog = (
 ): Promise<ApiResponse<ServiceCatalogItem>> =>
   axiosInstance.put(`/service-catalog/${id}`, body).then((r) => r.data);
 
-// Ẩn/hiện: 204 No Content, idempotent. Quyền service_catalog.delete (KHÔNG phải update)
-export const activateServiceCatalog = (id: number): Promise<void> =>
-  axiosInstance.put(`/service-catalog/${id}/activate`).then(() => undefined);
-
-export const deactivateServiceCatalog = (id: number): Promise<void> =>
-  axiosInstance.put(`/service-catalog/${id}/deactivate`).then(() => undefined);
+// Xóa mềm, không khôi phục: 204 No Content. Quyền service_catalog.delete.
+// Không tồn tại / đã xóa → 404 SERVICE_NOT_FOUND
+export const deleteServiceCatalog = (id: number): Promise<void> =>
+  axiosInstance.delete(`/service-catalog/${id}`).then(() => undefined);

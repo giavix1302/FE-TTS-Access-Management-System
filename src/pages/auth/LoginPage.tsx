@@ -15,7 +15,7 @@ import {
   getRetryAfterSeconds,
 } from "@/utils/apiError";
 import { consumeLoginNotice, getSafeRedirect } from "@/utils/loginRedirect";
-import { loginSchema, type LoginFormValues } from "./login.schema";
+import { loginSchema, type LoginFormValues } from "@/pages/auth/login.schema";
 
 // Chỉ ghi nhớ SĐT/email — KHÔNG lưu token (xem CLAUDE.md mục Auth).
 // Giữ key cũ để người đã ghi nhớ SĐT không phải nhập lại

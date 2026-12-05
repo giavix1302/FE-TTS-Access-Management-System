@@ -22,7 +22,7 @@ import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { useDebounce } from "@/hooks/useDebounce";
 import { applyApiErrors, getApiError, isConcurrentUpdateError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { PickList, type PickOption } from "./PickList";
+import { PickList, type PickOption } from "@/pages/contracts/components/PickList";
 import { cn } from "@/lib/utils";
 import { suggestWorkDays, type LineView } from "@/utils/contractLines";
 import type { ContractVehicle } from "@/types/contract.types";
@@ -31,8 +31,6 @@ interface AssignVehicleDialogProps {
   contractId: number;
   /** Dòng dịch vụ được gán xe; undefined = đóng dialog */
   line?: LineView;
-  /** vehicle.id của các xe đang ở HĐ này mà chưa trả — loại khỏi danh sách để tránh 409 */
-  excludeVehicleIds: number[];
   /** Có = đang gán xe thay thế cho lần giao này. */
   replaces?: ContractVehicle;
   onClose: () => void;
@@ -50,7 +48,6 @@ export function AssignVehicleDialog({ line, onClose, ...rest }: AssignVehicleDia
 function AssignVehicleForm({
   contractId,
   line,
-  excludeVehicleIds,
   replaces,
   onClose,
 }: Omit<AssignVehicleDialogProps, "line"> & { line: LineView }) {
@@ -68,25 +65,23 @@ function AssignVehicleForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const debouncedSearch = useDebounce(search.trim(), 300);
 
-  // Chỉ xe đang ở bãi (xe maintenance / broken / sold không nên gán)
+  // `assignable`: BE chỉ trả xe at_yard và không còn lần giao nào chưa trả (ở bất kỳ HĐ nào), lọc trước khi phân trang
   const { data: vehiclesRes, isLoading } = useQuery({
-    queryKey: [
-      ...QUERY_KEYS.vehicles.all,
-      { status: "at_yard", forContract: true, search: debouncedSearch },
-    ],
+    queryKey: [...QUERY_KEYS.vehicles.all, { assignable: true, forContract: true, search: debouncedSearch }],
     queryFn: () =>
       getVehicles({
-        status: "at_yard",
+        assignable: true,
         page_size: 50,
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
       }),
     staleTime: 30 * 1000,
   });
 
-  // Xe đã gán vẫn at_yard cho tới khi giao → currentContract để loại xe đang được giữ cho HĐ khác
-  const options = (vehiclesRes?.data ?? [])
-    .filter((v) => !excludeVehicleIds.includes(v.id) && !v.currentContract)
-    .map((v) => ({ id: v.id, primary: v.model, secondary: v.serialNumber }));
+  const options = (vehiclesRes?.data ?? []).map((v) => ({
+    id: v.id,
+    primary: v.model,
+    secondary: v.serialNumber,
+  }));
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -139,8 +134,7 @@ function AssignVehicleForm({
       </MobileSheetHeader>
 
       <form
-        // Desktop: body/footer không có padding, khoảng cách vốn do gap của DialogContent — bọc form thì mất → tự thêm gap
-        className="min-w-0 max-w-full overflow-x-hidden sm:flex sm:flex-col sm:gap-4"
+        className="min-w-0 max-w-full overflow-x-hidden"
         onSubmit={(e) => {
           e.preventDefault();
           if (!vehicleId) return;
@@ -148,7 +142,7 @@ function AssignVehicleForm({
           mutation.mutate();
         }}
       >
-        <MobileSheetBody className="min-w-0 max-w-full space-y-4">
+        <MobileSheetBody className="min-w-0 max-w-full">
           <div className="min-w-0 rounded-md bg-bg-page px-3 py-2">
             <p className="text-[length:var(--fs-sm)] text-text-secondary">Dòng dịch vụ</p>
             <AppTooltip content={line.service.name} onlyWhenTruncated>

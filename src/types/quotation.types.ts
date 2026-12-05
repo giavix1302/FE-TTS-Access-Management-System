@@ -1,6 +1,6 @@
 // Bảng báo giá + Mẫu báo giá — spec: docs/bao_gia_fe.md (BE: awpms/docs/docs-final/bao_gia_be.md)
 // BE bỏ key khi giá trị null → field có thể vắng đều khai báo optional
-import type { ContractDocument } from "./contract.types";
+import type { ContractDocument } from "@/types/contract.types";
 
 /** DocumentDto của BE (dùng chung với file HĐ) — có `sasUrl` hết hạn theo `sasExpiresAt` */
 export type QuotationDocument = ContractDocument;
@@ -59,7 +59,7 @@ export interface QuotationCustomerBrief {
 export interface QuotationLineItem {
   id: number;
   /** Tên dịch vụ LIVE theo danh mục (như dòng HĐ) */
-  service: { id: number; name: string; allowVehicle: boolean };
+  service: { id: number; name: string; allowVehicle: boolean; allowDuration: boolean };
   unit: string;
   unitPrice: number;
   quantity: number;

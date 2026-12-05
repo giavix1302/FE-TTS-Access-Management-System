@@ -1,4 +1,5 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
+import { postSyncExtract } from "@/api/documents.api";
 import type { ApiResponse } from "@/types/common.types";
 import type {
   AcceptanceRecord,
@@ -8,6 +9,7 @@ import type {
   ContractDetail,
   ContractListItem,
   ContractSummary,
+  ContractSyncResult,
   ContractVehicle,
   CreateAcceptanceRecordInput,
   CreateAddendumInput,
@@ -47,6 +49,20 @@ export const createContract = (body: CreateContractInput): Promise<ApiResponse<C
 
 export const updateContract = (id: number, body: UpdateContractInput) =>
   axiosInstance.put(`/contracts/${id}`, body).then((r) => r.data);
+
+// Đồng bộ từ file (AI) — chỉ so sánh, xem postSyncExtract. Quyền: HĐ / phụ lục contracts.update,
+// BBNT / hóa đơn contracts.finance; cùng extract.use
+export const syncExtractContract = (id: number, documentId?: number) =>
+  postSyncExtract<ContractSyncResult>(`/contracts/${id}/sync/extract`, documentId);
+
+export const syncExtractAddendum = (id: number, addId: number, documentId?: number) =>
+  postSyncExtract(`/contracts/${id}/addendums/${addId}/sync/extract`, documentId);
+
+export const syncExtractAcceptanceRecord = (id: number, recId: number, documentId?: number) =>
+  postSyncExtract(`/contracts/${id}/acceptance-records/${recId}/sync/extract`, documentId);
+
+export const syncExtractInvoice = (id: number, invId: number, documentId?: number) =>
+  postSyncExtract(`/contracts/${id}/invoices/${invId}/sync/extract`, documentId);
 
 // 204; còn xe đã xuất mà chưa trả → 409 VEHICLES_STILL_RENTING, HĐ giữ nguyên
 export const changeContractStatus = (id: number, body: ChangeContractStatusInput): Promise<void> =>

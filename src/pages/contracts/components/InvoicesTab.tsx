@@ -23,41 +23,45 @@ import { getInvoices, createInvoice, updateInvoice, deleteInvoice } from '@/api/
 import { uploadDocument } from '@/api/documents.api'
 import { getCompanySettings } from '@/api/company.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
-import { useReplaceDocument } from '@/hooks/useReplaceDocument'
+import { InvoiceSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
 import { formatCurrency, formatDate, toDateOnly } from '@/utils/format'
 import type { Invoice, InvoiceAutofillFields } from '@/types/contract.types'
 
 // ─── InvoiceFileCard ──────────────────────────────────────────────────────────
+// Thay file → dialog đồng bộ (upload tạm + AI so sánh với hóa đơn, chọn thay đổi rồi PUT kèm documentId)
 function InvoiceFileCard({
-  document,
-  invoiceId,
+  invoice,
   contractId,
   canEdit,
 }: {
-  document: Invoice['document']
-  invoiceId: number
+  invoice: Invoice
   contractId: number
   canEdit: boolean
 }) {
-  const replace = useReplaceDocument({
-    documentId: document?.id,
-    entityType: 'invoice',
-    entityId: invoiceId,
-    queryKeys: [[...QUERY_KEYS.contracts.detail(contractId), 'invoices']],
-  })
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const document = invoice.document
   if (!document) return <span className="text-xs text-text-disabled">Chưa có file đính kèm</span>
   return (
-    <FileCard
-      fileName={document.fileName}
-      url={document.sasUrl}
-      documentId={document.id}
-      fileSize={document.fileSizeKb * 1024}
-      createdAt={document.uploadedAt}
-      onReplace={canEdit ? (file) => replace.mutate(file) : undefined}
-      isReplacing={replace.isPending}
-    />
+    <>
+      <FileCard
+        fileName={document.fileName}
+        url={document.sasUrl}
+        documentId={document.id}
+        fileSize={document.fileSizeKb * 1024}
+        createdAt={document.uploadedAt}
+        onReplace={canEdit ? setPendingFile : undefined}
+      />
+      {pendingFile && (
+        <InvoiceSyncDialog
+          contractId={contractId}
+          record={invoice}
+          file={pendingFile}
+          onClose={() => setPendingFile(null)}
+        />
+      )}
+    </>
   )
 }
 
@@ -236,10 +240,11 @@ function InvoiceDialog({
       <form
         id="invoice-form"
         onSubmit={handleSubmit((d) => mutation.mutate(d))}
-        className="flex flex-col gap-4 px-5 py-4 flex-1"
+        // Desktop bỏ padding trái để thẳng hàng với tiêu đề dialog; mobile giữ px-5
+        className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
-        <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">Thông tin hóa đơn</p>
         <DocumentExtractButton<InvoiceAutofillFields>
+          title="Thông tin hóa đơn"
           documentId={uploadedDoc?.id ?? editItem?.document?.id}
           docType="invoice"
           disabled={uploading}
@@ -470,8 +475,7 @@ export function InvoicesTab({ contractId, canEdit }: InvoicesTabProps) {
                 <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
                   <p className="mb-2 text-xs text-text-secondary">File hóa đơn</p>
                   <InvoiceFileCard
-                    document={item.document}
-                    invoiceId={item.id}
+                    invoice={item}
                     contractId={contractId}
                     canEdit={canEdit}
                   />

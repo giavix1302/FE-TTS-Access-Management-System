@@ -12,40 +12,31 @@ import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import { FileCard } from "@/components/shared/FileCard";
+import { InfoField, InfoSectionTitle } from "@/components/shared/InfoField";
 import { MobileTwoColDialog } from "@/components/shared/MobileTwoColDialog";
 import { updateContract } from "@/api/contracts.api";
 import { uploadDocument } from "@/api/documents.api";
-import { useReplaceDocument } from "@/hooks/useReplaceDocument";
+import { DocumentExtractButton } from "@/components/shared/DocumentExtractButton";
+import { ContractSyncDialog } from "@/pages/contracts/components/ContractSyncDialog";
+import { getContractLockedReason } from "@/constants/contractStatus";
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { formatCurrency, formatDate } from "@/utils/format";
-import type { ContractCustomer, ContractDetail } from "@/types/contract.types";
+import { validateUploadFile } from "@/utils/fileValidation";
+import { formatCurrency, formatDate, formatIssueDate, toDateOnly } from "@/utils/format";
+import type { ContractAutofillFields, ContractCustomer, ContractDetail } from "@/types/contract.types";
 
 // ─── Khách hàng ───────────────────────────────────────────────────────────────
 // GET /contracts/{id} không trả displayName (chỉ list có) → field theo loại khách
-function InfoField({ label, value, wide }: { label: string; value?: string; wide?: boolean }) {
-  return (
-    <div className={wide ? "col-span-2" : undefined}>
-      <p className="text-xs text-text-secondary">{label}</p>
-      <p className="text-sm font-medium text-text-primary break-words">{value || "—"}</p>
-    </div>
-  );
-}
-
-// Ngày cấp CCCD lưu dạng dd/MM/yyyy (giống CustomerDetailPage) — chỉ format khi BE trả dạng ISO
-const formatIssueDate = (value?: string) =>
-  /^\d{2}\/\d{2}\/\d{4}$/.test(value ?? "") ? value : value ? formatDate(value) : undefined;
-
 function CustomerInfo({ customer }: { customer: ContractCustomer }) {
   const isBusiness = customer.customerType === "business";
   const Icon = isBusiness ? Building2 : User;
   return (
     <div className="space-y-3">
-      <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-text-secondary">
-        <Icon size={13} className="shrink-0" />
+      <InfoSectionTitle icon={<Icon size={13} className="shrink-0" />}>
         {isBusiness ? "Khách hàng doanh nghiệp" : "Khách hàng cá nhân"}
-      </p>
+      </InfoSectionTitle>
       {customer.customerType === "business" ? (
         <div className="grid grid-cols-2 gap-x-8 gap-y-3">
           <InfoField label="Tên công ty" value={customer.internationalName} wide />
@@ -79,6 +70,12 @@ const contractInfoSchema = z.object({
 
 type ContractInfoForm = z.infer<typeof contractInfoSchema>;
 
+/**
+ * Sửa tay thông tin HĐ (+ "Tự điền bằng AI" đọc lại file đang gắn). Nút Thay thế / Upload file HĐ KHÔNG mở form này
+ * mà mở `ContractSyncDialog` (so sánh file mới với HĐ rồi chọn thay đổi). Trên mobile tab Tài liệu vẫn cho chọn file
+ * mới ngay trong form → upload tạm, Lưu gửi `documentId` qua `PUT /contracts/{id}` (BE giữ file cũ).
+ * Component chỉ mount khi mở nên mỗi lần mở là state mới.
+ */
 function ContractInfoDialog({
   open,
   onOpenChange,
@@ -94,8 +91,10 @@ function ContractInfoDialog({
   const [docFile, setDocFile] = useState<File | null>(null);
   const [uploadedDoc, setUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0);
+  const replacing = !!docFile;
 
   const {
     register,
@@ -103,12 +102,14 @@ function ContractInfoDialog({
     control,
     reset,
     setError,
+    setValue,
     formState: { errors },
   } = useForm<ContractInfoForm>({
     resolver: zodResolver(contractInfoSchema),
     defaultValues: {
       contractNumber: contract.contractNumber,
-      startDate: contract.startDate,
+      // Cắt về yyyy-MM-dd: nếu BE trả dạng DateTime thì DatePicker và phép so "đã đổi" khi lưu vẫn đúng
+      startDate: toDateOnly(contract.startDate) ?? "",
       siteAddress: contract.siteAddress,
       depositAmount: contract.depositAmount,
     },
@@ -149,19 +150,20 @@ function ContractInfoDialog({
 
   const mutation = useMutation({
     mutationFn: async (form: ContractInfoForm) => {
-      const documentId = uploadedDoc?.id;
-      // depositAmount không gửi = không đổi; ô trống = 0
+      // PUT sửa từng phần: chỉ gửi field đã đổi (thay file mà không sửa gì thì chỉ gửi documentId).
+      // depositAmount ô trống = 0
+      const depositAmount = form.depositAmount ?? 0;
       await updateContract(contractId, {
-        contractNumber: form.contractNumber,
-        startDate: form.startDate,
-        siteAddress: form.siteAddress,
-        depositAmount: form.depositAmount ?? 0,
-        documentId,
+        ...(form.contractNumber !== contract.contractNumber ? { contractNumber: form.contractNumber } : {}),
+        ...(form.startDate !== toDateOnly(contract.startDate) ? { startDate: form.startDate } : {}),
+        ...(form.siteAddress !== contract.siteAddress ? { siteAddress: form.siteAddress } : {}),
+        ...(depositAmount !== (contract.depositAmount ?? 0) ? { depositAmount } : {}),
+        ...(uploadedDoc ? { documentId: uploadedDoc.id } : {}),
       });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
-      toast.success("Đã cập nhật thông tin hợp đồng");
+      toast.success(uploadedDoc ? "Đã thay file hợp đồng" : "Đã cập nhật thông tin hợp đồng");
       handleClose(false);
     },
     onError: (err) => {
@@ -174,7 +176,7 @@ function ContractInfoDialog({
     <MobileTwoColDialog
       open={open}
       onOpenChange={handleClose}
-      title="Chỉnh sửa thông tin hợp đồng"
+      title={replacing ? (contract.document ? "Thay thế file hợp đồng" : "Tải lên file hợp đồng") : "Chỉnh sửa thông tin hợp đồng"}
       file={uploadedDoc ? null : docFile}
       onFileChange={handleFileChange}
       isEdit
@@ -185,11 +187,37 @@ function ContractInfoDialog({
       <form
         id="contract-info-form"
         onSubmit={handleSubmit((d) => mutation.mutate(d))}
-        className="flex flex-col gap-4 px-5 py-4 flex-1"
+        // Desktop bỏ padding trái để thẳng hàng với tiêu đề dialog; mobile giữ px-5
+        className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
-        <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">
-          Thông tin hợp đồng
-        </p>
+        <DocumentExtractButton<ContractAutofillFields>
+          title="Thông tin hợp đồng"
+          // File mới đang chọn; không chọn file mới thì đọc lại file HĐ hiện tại
+          documentId={replacing ? uploadedDoc?.id : contract.document?.id}
+          docType="contract"
+          disabled={uploading}
+          onBusyChange={setExtracting}
+          onExtract={(fields) => {
+            // Chỉ điền các ô sửa được ở đây; khách hàng / dòng dịch vụ không đổi qua form này
+            const opts = { shouldDirty: true, shouldValidate: true };
+            if (fields.contractNumber !== undefined) setValue("contractNumber", fields.contractNumber, opts);
+            if (fields.startDate !== undefined) setValue("startDate", fields.startDate, opts);
+            if (fields.siteAddress !== undefined) setValue("siteAddress", fields.siteAddress, opts);
+            if (fields.depositAmount !== undefined) setValue("depositAmount", fields.depositAmount, opts);
+          }}
+        />
+
+        {replacing && (
+          <p className="rounded-md bg-bg-page px-3 py-2 text-xs text-text-secondary">
+            {contract.document ? (
+              <>Bấm Lưu sẽ dùng file này làm <b>file hợp đồng đã ký</b> thay cho file hiện tại.</>
+            ) : (
+              <>Bấm Lưu sẽ dùng file này làm <b>file hợp đồng đã ký</b>.</>
+            )}{" "}
+            Thông tin bên dưới điền sẵn từ hợp đồng, sửa hoặc dùng AI nếu file mới khác. Khách hàng và dòng dịch vụ
+            không thay đổi.
+          </p>
+        )}
 
         <div className="space-y-1">
           <Label>Số hợp đồng <span className="text-error">*</span></Label>
@@ -249,7 +277,8 @@ function ContractInfoDialog({
         <Button
           type="submit"
           form="contract-info-form"
-          disabled={mutation.isPending || uploading}
+          // Thay file: phải upload tạm xong mới có documentId để gửi
+          disabled={mutation.isPending || uploading || extracting || (replacing && !uploadedDoc)}
           className="cursor-pointer"
         >
           {mutation.isPending ? "Đang lưu..." : uploading ? "Đang tải file..." : "Lưu"}
@@ -272,13 +301,13 @@ export function ContractTab({
   canEdit,
 }: ContractTabProps) {
   const [editInfoOpen, setEditInfoOpen] = useState(false);
-
-  const replaceContractDoc = useReplaceDocument({
-    documentId: contract.document?.id,
-    entityType: "contract",
-    entityId: contractId,
-    queryKeys: [[...QUERY_KEYS.contracts.detail(contractId)]],
-  });
+  // File vừa chọn ở nút Thay thế / Upload file HĐ → mở dialog đồng bộ (so sánh file mới với HĐ). Đồng bộ chỉ có
+  // khi đổi file — không có nút so với file đang gắn (form Sửa đã có "Tự điền bằng AI" đọc lại file hiện tại)
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // BE chặn PUT /contracts khi HĐ đã hoàn thành / hủy (CONTRACT_NOT_ACTIVE). Quy ước: thiếu quyền → ẩn nút;
+  // có quyền mà HĐ đã đóng → nút mờ + tooltip lý do
+  const lockedReason = getContractLockedReason(contract.status);
 
   return (
     <div className="space-y-4">
@@ -289,54 +318,38 @@ export function ContractTab({
             Thông tin hợp đồng
           </span>
           {canEdit && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditInfoOpen(true)}
-              className="cursor-pointer"
-            >
-              <Pencil size={14} />
-              Chỉnh sửa
-            </Button>
+            <AppTooltip content={lockedReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!lockedReason}
+                onClick={() => setEditInfoOpen(true)}
+                className="cursor-pointer"
+              >
+                <Pencil size={14} />
+                Chỉnh sửa
+              </Button>
+            </AppTooltip>
           )}
         </div>
         <div className="p-5">
           <CustomerInfo customer={contract.customer} />
 
           <Separator className="my-4" />
-          <p className="mb-3 text-xs font-medium uppercase tracking-wide text-text-secondary">
-            Hợp đồng
-          </p>
+          <InfoSectionTitle className="mb-3">Hợp đồng</InfoSectionTitle>
           <div className="grid grid-cols-2 gap-x-8 gap-y-3">
-            <div>
-              <p className="text-xs text-text-secondary">Ngày bắt đầu</p>
-              <p className="text-sm font-medium text-text-primary">
-                {formatDate(contract.startDate)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-text-secondary">Ngày kết thúc</p>
-              <p className="text-sm font-medium text-text-primary">
-                {formatDate(contract.endDate)}
-              </p>
-              <p className="text-xs text-text-secondary">
-                {contract.endDate
-                  ? "Ngày bắt đầu + tổng số ngày của chuỗi xe dài nhất − 1"
-                  : "Tự tính khi có xe được nhập số ngày làm (mục Dịch vụ & xe)"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-text-secondary">Tiền cọc</p>
-              <p className="text-sm font-medium text-text-primary">
-                {formatCurrency(contract.depositAmount ?? 0)}
-              </p>
-            </div>
-            <div className="col-span-2">
-              <p className="text-xs text-text-secondary">Địa chỉ công trường</p>
-              <p className="text-sm font-medium text-text-primary">
-                {contract.siteAddress || "—"}
-              </p>
-            </div>
+            <InfoField label="Ngày bắt đầu" value={formatDate(contract.startDate)} />
+            <InfoField
+              label="Ngày kết thúc"
+              value={formatDate(contract.endDate)}
+              hint={
+                contract.endDate
+                  ? "Ngày kết thúc muộn nhất trong các xe, kể cả xe theo phụ lục (xe phụ lục tính từ ngày bắt đầu của phụ lục)"
+                  : "Tự tính khi có xe được nhập số ngày làm (mục Dịch vụ & xe)"
+              }
+            />
+            <InfoField label="Tiền cọc" value={formatCurrency(contract.depositAmount ?? 0)} />
+            <InfoField label="Địa chỉ công trường" value={contract.siteAddress} wide />
           </div>
 
           <Separator className="my-4" />
@@ -349,23 +362,42 @@ export function ContractTab({
                 documentId={contract.document?.id}
                 fileSize={contract.document.fileSizeKb * 1024}
                 createdAt={contract.document.uploadedAt}
-                onReplace={
-                  canEdit ? (file) => replaceContractDoc.mutate(file) : undefined
-                }
-                isReplacing={replaceContractDoc.isPending}
+                // Không thay thẳng file: mở dialog đồng bộ (xem trước + so sánh bằng AI), bấm Lưu / Áp dụng mới thay
+                onReplace={canEdit ? setPendingFile : undefined}
+                replaceDisabledReason={lockedReason}
               />
             ) : (
               <div className="flex items-center gap-3">
                 <span className="text-sm text-text-disabled">Chưa có file</span>
                 {canEdit && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setEditInfoOpen(true)}
-                    className="cursor-pointer"
-                  >
-                    Upload file HĐ
-                  </Button>
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.docx,.xlsx,image/jpeg,image/png"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        // Sai định dạng / quá 20MB → báo luôn, không mở dialog rồi mới upload thất bại
+                        const error = validateUploadFile(file);
+                        if (error) toast.error(error);
+                        else setPendingFile(file);
+                      }}
+                    />
+                    <AppTooltip content={lockedReason}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!!lockedReason}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="cursor-pointer"
+                      >
+                        Upload file HĐ
+                      </Button>
+                    </AppTooltip>
+                  </>
                 )}
               </div>
             )}
@@ -380,6 +412,14 @@ export function ContractTab({
           onOpenChange={setEditInfoOpen}
           contract={contract}
           contractId={contractId}
+        />
+      )}
+      {pendingFile && (
+        <ContractSyncDialog
+          contract={contract}
+          contractId={contractId}
+          file={pendingFile}
+          onClose={() => setPendingFile(null)}
         />
       )}
     </div>

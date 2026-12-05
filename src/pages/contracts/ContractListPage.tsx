@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePermission } from "@/hooks/usePermission";
 import { useQuery } from "@tanstack/react-query";
-import { CreateContractDialog } from "./components/CreateContractDialog";
-import { ContractExpiredChip } from "./components/ContractExpiredChip";
+import { CreateContractDialog } from "@/pages/contracts/components/CreateContractDialog";
+import { ContractExpiredChip } from "@/pages/contracts/components/ContractExpiredChip";
 import { type ColumnDef, type PaginationState } from "@tanstack/react-table";
 import { Plus, CalendarIcon, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DateRange } from "@/components/shared/DateRange";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { DataTable } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
@@ -166,7 +167,7 @@ export default function ContractListPage() {
               }`}
             >
               <CalendarIcon size={10} />
-              {formatDate(c.startDate)} → {formatDate(c.endDate)}
+              <DateRange from={c.startDate} to={c.endDate} iconSize={12} />
             </span>
           </div>
         );
@@ -243,7 +244,7 @@ export default function ContractListPage() {
           setSearch(value);
           resetPage();
         }}
-        searchPlaceholder="Tìm số HĐ, tên khách hàng..."
+        searchPlaceholder="Tìm số HĐ, tên khách hàng, tên viết tắt..."
         activeFilterCount={
           Number(!!statusFilter) +
           Number(!!expiredFilter) +
@@ -488,7 +489,7 @@ export default function ContractListPage() {
                       }`}
                     >
                       <CalendarIcon size={9} />
-                      {formatDate(c.startDate)} → {formatDate(c.endDate)}
+                      <DateRange from={c.startDate} to={c.endDate} iconSize={10} />
                     </span>
                     <span className="rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5">
                       {c.vehicleCount} xe

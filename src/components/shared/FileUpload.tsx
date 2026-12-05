@@ -1,30 +1,11 @@
 import { useRef, useState, type DragEvent, type ChangeEvent } from "react"
 import { Paperclip, X, UploadCloud, AlertCircle } from "lucide-react"
 import { cn } from "@/lib/utils"
-
-const ACCEPTED_TYPES: Record<string, string> = {
-  "application/pdf": "PDF",
-  "image/jpeg": "JPEG",
-  "image/png": "PNG",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
-}
-
-// Một số máy Windows không cài Office trả file.type = "" cho .docx/.xlsx → khi type rỗng thì xét theo đuôi file
-const EXTENSION_MIME: Record<string, string> = {
-  pdf: "application/pdf",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-}
-
-const resolveMimeType = (file: File): string =>
-  file.type || EXTENSION_MIME[file.name.split(".").pop()?.toLowerCase() ?? ""] || ""
-
-const MAX_SIZE_MB = 20
-const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024
+import {
+  DEFAULT_ACCEPTED_FILE_TYPES,
+  MAX_UPLOAD_SIZE_MB,
+  validateUploadFile,
+} from "@/utils/fileValidation"
 
 interface FileUploadProps {
   value?: File | null
@@ -44,7 +25,7 @@ export function FileUpload({
   label = "Kéo thả hoặc nhấp để chọn file",
   disabled = false,
   className,
-  acceptedTypes = ACCEPTED_TYPES,
+  acceptedTypes = DEFAULT_ACCEPTED_FILE_TYPES,
   accept,
 }: FileUploadProps) {
   const acceptString = accept ?? Object.keys(acceptedTypes).join(",")
@@ -53,18 +34,8 @@ export function FileUpload({
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  function validate(file: File): string | null {
-    if (!acceptedTypes[resolveMimeType(file)]) {
-      return `Định dạng không hỗ trợ. Chấp nhận: ${typeLabels}`
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      return `File quá lớn. Tối đa ${MAX_SIZE_MB}MB`
-    }
-    return null
-  }
-
   function handleFile(file: File) {
-    const err = validate(file)
+    const err = validateUploadFile(file, acceptedTypes)
     if (err) {
       setError(err)
       onChange(null)
@@ -152,7 +123,7 @@ export function FileUpload({
           />
           <p className="text-[15px] text-[#5A5A66] text-center">{label}</p>
           <p className="text-[13px] text-[#718096]">
-            {typeLabels} — tối đa {MAX_SIZE_MB}MB
+            {typeLabels} — tối đa {MAX_UPLOAD_SIZE_MB}MB
           </p>
         </div>
       )}

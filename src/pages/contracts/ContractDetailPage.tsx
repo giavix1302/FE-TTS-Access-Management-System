@@ -23,16 +23,17 @@ import {
   MobileSheetBody,
   MobileSheetFooter,
 } from "@/components/shared/MobileSheet";
+import { DateRange } from "@/components/shared/DateRange";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { ContractExpiredChip } from "./components/ContractExpiredChip";
-import { ContractTab } from "./components/ContractTab";
-import { ServiceLinesTab } from "./components/ServiceLinesTab";
-import { AddendumsTab } from "./components/AddendumsTab";
-import { AcceptanceTab } from "./components/AcceptanceTab";
-import { InvoicesTab } from "./components/InvoicesTab";
-import { IncidentsTab } from "./components/IncidentsTab";
-import { ContractHistoryTab } from "./components/ContractHistoryTab";
+import { ContractExpiredChip } from "@/pages/contracts/components/ContractExpiredChip";
+import { ContractTab } from "@/pages/contracts/components/ContractTab";
+import { ServiceLinesTab } from "@/pages/contracts/components/ServiceLinesTab";
+import { AddendumsTab } from "@/pages/contracts/components/AddendumsTab";
+import { AcceptanceTab } from "@/pages/contracts/components/AcceptanceTab";
+import { InvoicesTab } from "@/pages/contracts/components/InvoicesTab";
+import { IncidentsTab } from "@/pages/contracts/components/IncidentsTab";
+import { ContractHistoryTab } from "@/pages/contracts/components/ContractHistoryTab";
 import {
   getContractById,
   getContractSummary,
@@ -40,7 +41,8 @@ import {
 } from "@/api/contracts.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { getContractStatusBadge, isContractOpen } from "@/constants/contractStatus";
-import { formatCurrency, formatDate, formatDateTime } from "@/utils/format";
+import { formatCurrency, formatDateTime } from "@/utils/format";
+import { cn } from "@/lib/utils";
 import { isConcurrentUpdateError } from "@/utils/apiError";
 import { usePermission } from "@/hooks/usePermission";
 import type {
@@ -49,6 +51,35 @@ import type {
 } from "@/types/contract.types";
 
 // ─── StatusChangeDropdown ─────────────────────────────────────────────────────
+// Mục trong menu Đổi trạng thái: không chuyển được → mờ + dòng lý do nhỏ bên dưới (tooltip trên mục menu khó dùng)
+function StatusMenuItem({
+  label,
+  danger,
+  disabledReason,
+  onSelect,
+}: {
+  label: string;
+  danger?: boolean;
+  disabledReason?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <DropdownMenuItem
+      disabled={!!disabledReason}
+      onClick={onSelect}
+      className={cn(
+        "flex cursor-pointer flex-col items-start gap-0.5",
+        danger && "text-error focus:text-error",
+      )}
+    >
+      <span>{label}</span>
+      {disabledReason && (
+        <span className="text-[length:var(--fs-xs)] font-normal text-text-secondary">{disabledReason}</span>
+      )}
+    </DropdownMenuItem>
+  );
+}
+
 function StatusChangeDropdown({
   contract,
   contractId,
@@ -149,6 +180,18 @@ function StatusChangeDropdown({
     </div>
   );
 
+  // Lý do không chuyển được sang từng trạng thái (undefined = được phép). Chưa bắt đầu chỉ được Hủy
+  const open = isContractOpen(contract.status);
+  const closedLabel = contract.status === "completed" ? "Hợp đồng đã hoàn thành" : "Hợp đồng đã hủy";
+  const completeBlockedReason =
+    contract.status === "active"
+      ? undefined
+      : contract.status === "not_started"
+        ? "Hợp đồng chưa bắt đầu, chỉ có thể hủy"
+        : closedLabel;
+  const cancelBlockedReason = open ? undefined : closedLabel;
+  const reopenBlockedReason = open ? "Hợp đồng đang thực hiện, không cần mở lại" : undefined;
+
   const handleConfirm = () => {
     if (
       (confirmType === "cancel" || (confirmType === "reopen" && contract.status === "completed")) &&
@@ -179,44 +222,26 @@ function StatusChangeDropdown({
             Đổi trạng thái
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {isContractOpen(contract.status) && (
-            <>
-              {/* Chưa bắt đầu: chỉ được Hủy, không Hoàn thành */}
-              {contract.status === "active" && (
-                <DropdownMenuItem
-                  className="cursor-pointer"
-                  onClick={() => openCloseConfirm("complete")}
-                >
-                  Hoàn thành hợp đồng
-                </DropdownMenuItem>
-              )}
-              {canCancel && (
-                <DropdownMenuItem
-                  className="cursor-pointer text-error focus:text-error"
-                  onClick={() => openCloseConfirm("cancel")}
-                >
-                  Hủy hợp đồng
-                </DropdownMenuItem>
-              )}
-            </>
+        {/* Quy ước: mục chỉ ẩn khi thiếu quyền (Hủy cần canCancel); chuyển trạng thái không hợp lệ → mục mờ + lý do */}
+        <DropdownMenuContent align="end" className="min-w-56">
+          <StatusMenuItem
+            label="Hoàn thành hợp đồng"
+            disabledReason={completeBlockedReason}
+            onSelect={() => openCloseConfirm("complete")}
+          />
+          {canCancel && (
+            <StatusMenuItem
+              label="Hủy hợp đồng"
+              danger
+              disabledReason={cancelBlockedReason}
+              onSelect={() => openCloseConfirm("cancel")}
+            />
           )}
-          {contract.status === "completed" && (
-            <DropdownMenuItem
-              className="cursor-pointer"
-              onClick={() => setConfirmType("reopen")}
-            >
-              Mở lại hợp đồng (Reopen)
-            </DropdownMenuItem>
-          )}
-          {contract.status === "cancelled" && (
-            <DropdownMenuItem
-              className="cursor-pointer"
-              onClick={() => setConfirmType("reopen")}
-            >
-              Mở lại hợp đồng
-            </DropdownMenuItem>
-          )}
+          <StatusMenuItem
+            label="Mở lại hợp đồng"
+            disabledReason={reopenBlockedReason}
+            onSelect={() => setConfirmType("reopen")}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -437,7 +462,7 @@ export default function ContractDetailPage() {
                 <span>
                   Thời gian:{" "}
                   <span className="font-medium text-text-primary">
-                    {formatDate(contract.startDate)} → {formatDate(contract.endDate)}
+                    <DateRange from={contract.startDate} to={contract.endDate} iconSize={14} />
                   </span>
                 </span>
                 <span>
@@ -458,8 +483,8 @@ export default function ContractDetailPage() {
           </div>
 
           {/* Right: actions — mobile xuống dưới, border-t phân tách */}
-          {/* Chưa bắt đầu chỉ có "Hủy" → không có quyền hủy thì khỏi hiện menu rỗng */}
-          {canEdit && !(contract.status === "not_started" && !canCancel) && (
+          {/* Chỉ ẩn khi thiếu quyền; mục không dùng được theo trạng thái hiện mờ trong menu */}
+          {canEdit && (
             <div className="flex items-center gap-2 border-t border-border pt-3 sm:shrink-0 sm:border-0 sm:pt-0">
               <StatusChangeDropdown
                 contract={contract}

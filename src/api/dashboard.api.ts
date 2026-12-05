@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 
 // BE trả envelope `{ success, data: [{...}] }` cho cả 3 endpoint → lấy data[0]
 export const getDashboardSummary = () =>

@@ -1,4 +1,4 @@
-import axiosInstance from "./axios";
+import axiosInstance from "@/api/axios";
 
 export const getRoles = () =>
   axiosInstance.get("/roles").then((r) => r.data);

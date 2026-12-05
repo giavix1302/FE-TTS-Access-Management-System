@@ -20,10 +20,10 @@ import { AppTooltip } from '@/components/shared/AppTooltip'
 import { getAddendums, createAddendum, updateAddendum, deleteAddendum } from '@/api/contracts.api'
 import { uploadDocument } from '@/api/documents.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
-import { isContractOpen } from '@/constants/contractStatus'
-import { useReplaceDocument } from '@/hooks/useReplaceDocument'
-import { ServiceLinesSection } from './ServiceLinesTab'
-import { DraftLineItems } from './DraftLineItems'
+import { getContractLockedReason } from '@/constants/contractStatus'
+import { AddendumSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
+import { ServiceLinesSection } from '@/pages/contracts/components/ServiceLinesTab'
+import { DraftLineItems } from '@/pages/contracts/components/DraftLineItems'
 import {
   applyLineItemApiErrors,
   buildLineItemsPayload,
@@ -42,35 +42,44 @@ import type {
   ExtractedFileTotals,
 } from '@/types/contract.types'
 
-// ─── AddendumFileCard — wraps FileCard to call hook per-item ─────────────────
+// ─── AddendumFileCard ─────────────────────────────────────────────────────────
+// Thay file → dialog đồng bộ (upload tạm + AI so sánh với phụ lục, chọn thay đổi rồi PUT kèm documentId)
 function AddendumFileCard({
-  document,
-  addendumId,
+  addendum,
   contractId,
   canEdit,
+  lockedReason,
 }: {
-  document: Addendum['document']
-  addendumId: number
+  addendum: Addendum
   contractId: number
+  /** contracts.update — hiện nút Thay thế */
   canEdit: boolean
+  /** HĐ đã đóng → nút Thay thế mờ + tooltip */
+  lockedReason?: string
 }) {
-  const replace = useReplaceDocument({
-    documentId: document?.id,
-    entityType: 'addendum',
-    entityId: addendumId,
-    queryKeys: [[...QUERY_KEYS.contracts.detail(contractId), 'addendums']],
-  })
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const document = addendum.document
   if (!document) return <span className="text-xs text-text-disabled">Chưa có file đính kèm</span>
   return (
-    <FileCard
-      fileName={document.fileName}
-      url={document.sasUrl}
-      documentId={document.id}
-      fileSize={document.fileSizeKb * 1024}
-      createdAt={document.uploadedAt}
-      onReplace={canEdit ? (file) => replace.mutate(file) : undefined}
-      isReplacing={replace.isPending}
-    />
+    <>
+      <FileCard
+        fileName={document.fileName}
+        url={document.sasUrl}
+        documentId={document.id}
+        fileSize={document.fileSizeKb * 1024}
+        createdAt={document.uploadedAt}
+        onReplace={canEdit ? setPendingFile : undefined}
+        replaceDisabledReason={lockedReason}
+      />
+      {pendingFile && (
+        <AddendumSyncDialog
+          contractId={contractId}
+          record={addendum}
+          file={pendingFile}
+          onClose={() => setPendingFile(null)}
+        />
+      )}
+    </>
   )
 }
 
@@ -284,8 +293,8 @@ function AddendumDialog({
         // Desktop bỏ padding trái để nội dung thẳng hàng với tiêu đề dialog (giống Tạo hợp đồng); mobile giữ px-5
         className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
-        <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">Thông tin phụ lục</p>
         <DocumentExtractButton<AddendumAutofillFields>
+          title="Thông tin phụ lục"
           documentId={uploadedDoc?.id ?? editItem?.document?.id}
           docType="addendum"
           disabled={uploading}
@@ -374,7 +383,8 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Addendum | undefined>()
   const [deletingId, setDeletingId] = useState<number | null>(null)
-  const canWrite = canEdit && isContractOpen(contract.status)
+  // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng → nút mờ + tooltip lý do
+  const lockedReason = getContractLockedReason(contract.status)
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'addendums'],
@@ -402,12 +412,14 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
 
   return (
     <div className="mt-4 rounded-lg border border-border bg-bg-card p-5">
-      {canWrite && (
+      {canEdit && (
         <div className="flex items-center justify-end mb-4">
-          <Button variant="outline" size="sm" onClick={openAdd} className="cursor-pointer">
-            <Plus size={14} />
-            Thêm phụ lục
-          </Button>
+          <AppTooltip content={lockedReason}>
+            <Button variant="outline" size="sm" disabled={!!lockedReason} onClick={openAdd} className="cursor-pointer">
+              <Plus size={14} />
+              Thêm phụ lục
+            </Button>
+          </AppTooltip>
         </div>
       )}
 
@@ -438,12 +450,13 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
                     </AppTooltip>
                   )}
                 </div>
-                {canWrite && (
+                {canEdit && (
                   <div className="flex flex-none items-center gap-0.5">
-                    <AppTooltip content="Chỉnh sửa phụ lục">
+                    <AppTooltip content={lockedReason ?? 'Chỉnh sửa phụ lục'}>
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={!!lockedReason}
                         onClick={() => openEdit(item)}
                         className="h-8 w-8 cursor-pointer p-0"
                         aria-label="Chỉnh sửa phụ lục"
@@ -451,11 +464,13 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
                         <Pencil size={14} />
                       </Button>
                     </AppTooltip>
-                    <AppTooltip content={hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : 'Xóa phụ lục'}>
+                    <AppTooltip
+                      content={lockedReason ?? (hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : 'Xóa phụ lục')}
+                    >
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={hasLines}
+                        disabled={!!lockedReason || hasLines}
                         onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }}
                         className="h-8 w-8 cursor-pointer p-0 hover:bg-error hover:text-white"
                         aria-label="Xóa phụ lục"
@@ -493,10 +508,10 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
                   File đính kèm
                 </p>
                 <AddendumFileCard
-                  document={item.document}
-                  addendumId={item.id}
+                  addendum={item}
                   contractId={contractId}
-                  canEdit={canWrite}
+                  canEdit={canEdit}
+                  lockedReason={lockedReason}
                 />
               </div>
             </div>

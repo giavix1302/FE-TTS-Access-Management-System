@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getDocumentUrl } from "@/api/documents.api";
+import { DEFAULT_ACCEPTED_FILE_TYPES, validateUploadFile } from "@/utils/fileValidation";
 import { toast } from "sonner";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -42,8 +43,15 @@ export interface FileCardProps {
   onReplace?: (file: File) => void;
   /** File types accepted when replacing. */
   accept?: string;
+  /** MIME → nhãn, để kiểm tra file thay thế (định dạng + 20MB) trước khi gọi `onReplace`. Mặc định PDF/JPEG/PNG/DOCX/XLSX */
+  acceptedTypes?: Record<string, string>;
   /** Show spinner on replace button while uploading */
   isReplacing?: boolean;
+  /**
+   * Có quyền thay file nhưng trạng thái dữ liệu không cho (vd HĐ đã đóng) → nút Thay thế vẫn hiện nhưng mờ,
+   * tooltip là lý do. Không có quyền thì đừng truyền `onReplace` (ẩn hẳn nút)
+   */
+  replaceDisabledReason?: string;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -251,7 +259,9 @@ export function FileCard({
   onDownload,
   onReplace,
   accept = ".pdf,.docx,.xlsx,image/jpeg,image/png",
+  acceptedTypes = DEFAULT_ACCEPTED_FILE_TYPES,
   isReplacing,
+  replaceDisabledReason,
 }: FileCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(url);
@@ -356,14 +366,19 @@ export function FileCard({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) onReplace(file);
                   e.target.value = "";
+                  if (!file) return;
+                  // Chặn trước khi upload: file sai định dạng / quá 20MB không mở dialog thay file
+                  const error = validateUploadFile(file, acceptedTypes);
+                  if (error) toast.error(error);
+                  else onReplace(file);
                 }}
               />
-              <AppTooltip content="Thay thế file">
+              <AppTooltip content={replaceDisabledReason ?? "Thay thế file"}>
                 <button
                   type="button"
-                  disabled={isReplacing}
+                  aria-label="Thay thế file"
+                  disabled={isReplacing || !!replaceDisabledReason}
                   className="p-1.5 rounded-md text-[#718096] hover:bg-[#FFF8E1] hover:text-[#E67E22] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   onClick={() => fileInputRef.current?.click()}
                 >

@@ -1,5 +1,5 @@
 import axios from "axios";
-import axiosInstance, { API_BASE_URL } from "./axios";
+import axiosInstance, { API_BASE_URL } from "@/api/axios";
 import type { ApiResponse } from "@/types/common.types";
 import type {
   CreateQuotationInput,

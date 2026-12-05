@@ -111,3 +111,18 @@ export interface CustomerContractItem {
   totalAmount: number;
   createdAt: string;
 }
+
+// Kết quả tra cứu MST (GET /tax-payers/{taxCode}) — BE bỏ key khi null nên field đều optional
+export interface TaxPayer {
+  orgType?: string;
+  taxId: string;
+  name?: string;
+  address?: string;
+  taxDepartment?: string;
+  /** "NNT đang hoạt động", ... */
+  status?: string;
+  /** ISO UTC */
+  updatedAt?: string;
+}
+
+export const TAX_PAYER_ACTIVE_STATUS = "NNT đang hoạt động";

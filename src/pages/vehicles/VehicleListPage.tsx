@@ -1,12 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type ColumnDef, type PaginationState } from "@tanstack/react-table";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 import { Plus, Truck, MapPin, RefreshCw } from "lucide-react";
-import { getVehicles, createVehicle } from "@/api/vehicles.api";
+import { getVehicles } from "@/api/vehicles.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { formatDateTime } from "@/utils/format";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -26,31 +23,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  MobileSheetDialog,
-  MobileSheetContent,
-  MobileSheetHeader,
-  MobileSheetTitle,
-  MobileSheetBody,
-  MobileSheetFooter,
-} from "@/components/shared/MobileSheet";
-import {
   VEHICLE_STATUS_OPTIONS,
   getVehicleStatusBadge,
 } from "@/constants/vehicleStatus";
 import { VEHICLE_TYPE_OPTIONS } from "@/constants/vehicleType";
 import type { VehicleListItem, VehicleStatus, VehicleType } from "@/types/vehicle.types";
-import { VehicleFormFields } from "@/pages/vehicles/components/VehicleForm";
+import { CreateVehicleDialog } from "@/pages/vehicles/components/CreateVehicleDialog";
 import { VehicleTypeChip } from "@/pages/vehicles/components/VehicleTypeChip";
-import {
-  EMPTY_VEHICLE_FORM,
-  applyVehicleServerError,
-  makeVehicleSchema,
-  toCreateVehicleBody,
-  type VehicleFormInput,
-  type VehicleFormValues,
-} from "@/pages/vehicles/components/vehicleForm.schema";
-
-const createVehicleSchema = makeVehicleSchema("create");
 
 const toHeightParam = (v: string) => {
   const n = Number(v);
@@ -100,7 +79,6 @@ function CurrentContractInfo({ contract }: { contract: NonNullable<VehicleListIt
 
 export default function VehicleListPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { hasPermission } = usePermission();
 
   const canCreate = hasPermission("vehicles.create");
@@ -157,33 +135,6 @@ export default function VehicleListPage() {
       Thử lại
     </Button>
   );
-
-  // ── Mutation ─────────────────────────────────────────────────────────────
-
-  const form = useForm<VehicleFormInput, unknown, VehicleFormValues>({
-    resolver: zodResolver(createVehicleSchema),
-    defaultValues: EMPTY_VEHICLE_FORM,
-  });
-
-  const addMutation = useMutation({
-    mutationFn: (values: VehicleFormValues) => createVehicle(toCreateVehicleBody(values)),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
-      toast.success("Thêm xe thành công");
-      setAddOpen(false);
-      form.reset(EMPTY_VEHICLE_FORM);
-      // Sang trang chi tiết để thêm ảnh / bảo hiểm / kiểm định
-      if (res?.data?.id) navigate(`/vehicles/${res.data.id}`);
-    },
-    onError: (err: unknown) => {
-      applyVehicleServerError(err, form, "create");
-    },
-  });
-
-  const closeAdd = () => {
-    setAddOpen(false);
-    form.reset(EMPTY_VEHICLE_FORM);
-  };
 
   // ── Columns ──────────────────────────────────────────────────────────────
 
@@ -566,42 +517,8 @@ export default function VehicleListPage() {
         </div>
       </div>
 
-      {/* ── Modal Thêm xe ── */}
-      <MobileSheetDialog
-        open={addOpen}
-        onOpenChange={(o) => (o ? setAddOpen(true) : closeAdd())}
-      >
-        <MobileSheetContent mobileVariant="fullscreen" className="sm:max-w-2xl">
-          <MobileSheetHeader>
-            <MobileSheetTitle>Thêm xe mới</MobileSheetTitle>
-          </MobileSheetHeader>
-
-          <form onSubmit={form.handleSubmit((v) => addMutation.mutate(v))}>
-            <MobileSheetBody>
-              <VehicleFormFields form={form} mode="create" />
-            </MobileSheetBody>
-
-            <MobileSheetFooter className="sm:mt-4">
-              <Button
-                type="button"
-                variant="outline"
-                className="border-border text-text-secondary cursor-pointer"
-                onClick={closeAdd}
-                disabled={addMutation.isPending}
-              >
-                Hủy
-              </Button>
-              <Button
-                type="submit"
-                className="bg-primary hover:bg-primary-dark text-white cursor-pointer"
-                disabled={addMutation.isPending}
-              >
-                {addMutation.isPending ? "Đang lưu..." : "Lưu"}
-              </Button>
-            </MobileSheetFooter>
-          </form>
-        </MobileSheetContent>
-      </MobileSheetDialog>
+      {/* ── Modal Thêm xe (chọn file lý lịch → AI điền form, giống tạo hợp đồng) ── */}
+      <CreateVehicleDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
 }

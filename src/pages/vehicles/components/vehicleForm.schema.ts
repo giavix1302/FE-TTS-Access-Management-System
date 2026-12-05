@@ -35,7 +35,7 @@ export const makeVehicleSchema = (mode: "create" | "edit") =>
   z
     .object({
       serialNumber: z.string().trim().max(100, "Tối đa 100 ký tự").optional(),
-      model: z.string({ error: "Bắt buộc nhập model xe" }).trim().min(1, "Bắt buộc nhập model xe").max(100, "Tối đa 100 ký tự"),
+      model: z.string({ error: "Bắt buộc nhập mã hiệu xe" }).trim().min(1, "Bắt buộc nhập mã hiệu xe").max(100, "Tối đa 100 ký tự"),
       manufacturer: z.string({ error: "Bắt buộc nhập hãng sản xuất" }).trim().min(1, "Bắt buộc nhập hãng sản xuất").max(100, "Tối đa 100 ký tự"),
       manufactureYear: z.preprocess(
         emptyToUndefined,
@@ -73,8 +73,9 @@ export const makeVehicleSchema = (mode: "create" | "edit") =>
       ),
     })
     .superRefine((v, ctx) => {
-      if (mode === "create" && !v.serialNumber) {
-        ctx.addIssue({ code: "custom", path: ["serialNumber"], message: "Bắt buộc nhập số serial" });
+      // Cả thêm lẫn sửa: PUT gửi serial "" → 400
+      if (!v.serialNumber) {
+        ctx.addIssue({ code: "custom", path: ["serialNumber"], message: "Bắt buộc nhập số chế tạo" });
       }
       if (mode === "create" && !v.vehicleType) {
         ctx.addIssue({ code: "custom", path: ["vehicleType"], message: "Bắt buộc chọn loại xe" });
@@ -133,38 +134,96 @@ export const vehicleToFormValues = (v: VehicleDetail): VehicleFormInput => ({
   lng: "",
 });
 
-// PUT ghi đè toàn bộ: field trống gửi null (= xóa giá trị). lat/lng chỉ gửi khi có đủ cặp.
-// vehicleType thì ngược lại: không gửi = giữ loại cũ (BE không cho xóa loại).
-// Người sở hữu: "" = xóa. Ngày mua / giá mua: không gửi = giữ cũ, BE chưa có cách xóa trống
-export const toVehicleBody = (v: VehicleFormValues): VehicleUpsertBody => ({
-  model: v.model,
-  manufacturer: v.manufacturer,
-  manufactureYear: v.manufactureYear,
-  engineType: v.engineType,
-  ...(v.vehicleType ? { vehicleType: v.vehicleType } : {}),
-  capacity: v.capacity ?? null,
-  occupancy: v.occupancy ?? null,
-  platformHeight: v.platformHeight ?? null,
-  workHeight: v.workHeight ?? null,
-  liftingSpeed: v.liftingSpeed ?? null,
-  travelingSpeed: v.travelingSpeed ?? null,
-  note: v.note || null,
-  ownerName: v.ownerName ?? "",
-  ...(v.purchaseDate ? { purchaseDate: v.purchaseDate } : {}),
-  ...(v.purchasePrice != null ? { purchasePrice: v.purchasePrice } : {}),
-  ...(v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : {}),
-});
+// PUT sửa từng phần: không gửi key (hoặc null) = giữ nguyên → ô số / ngày để trống thì không gửi
+// (số / ngày đã có không xóa về trống được — chặn trước bằng blockClearedVehicleFields).
+// note / ownerName là chuỗi tùy chọn: PUT gửi "" = xóa; POST để trống thì không gửi.
+// vehicleType: không gửi = giữ loại cũ. lat/lng chỉ gửi khi có đủ cặp.
+// JSON bỏ key undefined nên các ô trống tự không gửi
+export const toVehicleBody = (
+  v: VehicleFormValues,
+  mode: "create" | "edit" = "edit",
+): VehicleUpsertBody => {
+  const optionalText = (s?: string) => (mode === "edit" ? (s ?? "") : s || undefined);
+  return {
+    model: v.model,
+    manufacturer: v.manufacturer,
+    manufactureYear: v.manufactureYear,
+    engineType: v.engineType,
+    ...(v.vehicleType ? { vehicleType: v.vehicleType } : {}),
+    capacity: v.capacity,
+    occupancy: v.occupancy,
+    platformHeight: v.platformHeight,
+    workHeight: v.workHeight,
+    liftingSpeed: v.liftingSpeed,
+    travelingSpeed: v.travelingSpeed,
+    note: optionalText(v.note),
+    ownerName: optionalText(v.ownerName),
+    purchaseDate: v.purchaseDate || undefined,
+    purchasePrice: v.purchasePrice,
+    ...(v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : {}),
+  };
+};
+
+// Ô số / ngày mà BE không cho xóa về trống khi sửa xe (PUT gửi null hoặc bỏ key = giữ giá trị cũ)
+const NON_CLEARABLE_FIELDS = [
+  "capacity",
+  "occupancy",
+  "platformHeight",
+  "workHeight",
+  "liftingSpeed",
+  "travelingSpeed",
+  "purchaseDate",
+  "purchasePrice",
+] as const;
+
+/**
+ * Form sửa xe: ô đã có giá trị mà người dùng xóa trống → báo lỗi ngay tại ô, trả `true` để dừng submit.
+ * Không chặn thì BE giữ giá trị cũ và FE báo "lưu thành công" sai.
+ */
+export const blockClearedVehicleFields = (
+  vehicle: VehicleDetail,
+  values: VehicleFormValues,
+  form: VehicleFormApi,
+): boolean => {
+  const cleared = NON_CLEARABLE_FIELDS.filter((f) => {
+    const before: unknown = vehicle[f];
+    const after: unknown = values[f];
+    return before != null && before !== "" && (after == null || after === "");
+  });
+  cleared.forEach((f, i) =>
+    form.setError(
+      f,
+      { message: "Không xóa trống được, chỉ sửa sang giá trị khác" },
+      { shouldFocus: i === 0 },
+    ),
+  );
+  return cleared.length > 0;
+};
+
+// BE lưu serial cắt khoảng trắng + IN HOA, kiểm tra trùng theo dạng đó
+export const normalizeSerial = (s?: string | null) => (s ?? "").trim().toUpperCase();
+
+/**
+ * Body PUT sửa xe: như `toVehicleBody` + `serialNumber` chỉ khi đổi thật (so sau khi chuẩn hóa) — không đổi thì
+ * không gửi, tránh BE kiểm tra trùng vô ích. Trùng xe khác → 400/409 SERIAL_NUMBER_ALREADY_EXISTS (field serialNumber)
+ */
+export const toEditVehicleBody = (v: VehicleFormValues, vehicle: VehicleDetail) => {
+  const serial = normalizeSerial(v.serialNumber);
+  return {
+    ...toVehicleBody(v, "edit"),
+    ...(serial !== normalizeSerial(vehicle.serialNumber) ? { serialNumber: serial } : {}),
+  };
+};
 
 export const toCreateVehicleBody = (v: VehicleFormValues): CreateVehicleBody => ({
-  // BE lưu serial cắt khoảng trắng + IN HOA, kiểm tra trùng theo dạng đó
-  serialNumber: (v.serialNumber ?? "").trim().toUpperCase(),
-  ...toVehicleBody(v),
+  serialNumber: normalizeSerial(v.serialNumber),
+  ...toVehicleBody(v, "create"),
   // Schema create đã bắt buộc vehicleType
   vehicleType: v.vehicleType!,
 });
 
-// Form sửa không hiện serial / vị trí → lỗi các ô này phải ra toast
-const HIDDEN_WHEN_EDIT = ["serialNumber", "lat", "lng"];
+// Form sửa không hiện vị trí → lỗi các ô này phải ra toast (serial sửa được từ 26/11 → lỗi trùng hiện tại ô)
+const HIDDEN_WHEN_EDIT = ["lat", "lng"];
 
 // Map lỗi BE vào ô input, không map được thì toast
 export const applyVehicleServerError = (

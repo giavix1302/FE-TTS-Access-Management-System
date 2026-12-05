@@ -199,16 +199,15 @@ function NotificationItem({
             </Link>
           )}
 
-          {isUnread && (
-            <button
-              type="button"
-              onClick={() => onMarkRead(n.id)}
-              disabled={isMarkingRead}
-              className="cursor-pointer text-[length:var(--fs-body)] text-[#718096] hover:text-[#1A5FAB] disabled:opacity-50"
-            >
-              Đánh dấu đã đọc
-            </button>
-          )}
+          {/* Đã đọc: nút mờ, không ẩn */}
+          <button
+            type="button"
+            onClick={() => onMarkRead(n.id)}
+            disabled={!isUnread || isMarkingRead}
+            className="cursor-pointer text-[length:var(--fs-body)] text-[#718096] hover:text-[#1A5FAB] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-[#718096]"
+          >
+            {isUnread ? "Đánh dấu đã đọc" : "Đã đọc"}
+          </button>
         </div>
       </div>
 

@@ -97,7 +97,7 @@ export function GenerateFileDialog({ open, onOpenChange, quotation, onGenerated 
           <MobileSheetTitle>{title}</MobileSheetTitle>
         </MobileSheetHeader>
 
-        <MobileSheetBody className="space-y-3">
+        <MobileSheetBody className="gap-3">
           <p className="text-[length:var(--fs-sm)] text-text-secondary">
             File mới dùng dữ liệu mới nhất của khách hàng, công ty và tài khoản ngân hàng. File cũ sẽ được thay thế;
             link công khai (nếu có) tự trỏ sang file mới.
@@ -149,7 +149,7 @@ export function GenerateFileDialog({ open, onOpenChange, quotation, onGenerated 
           </div>
         </MobileSheetBody>
 
-        <MobileSheetFooter className="sm:mt-2">
+        <MobileSheetFooter>
           <Button
             type="button"
             variant="outline"

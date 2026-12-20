@@ -21,6 +21,9 @@ import { uploadDocument } from "@/api/documents.api";
 import { DocumentExtractButton } from "@/components/shared/DocumentExtractButton";
 import { ContractSyncDialog } from "@/pages/contracts/components/ContractSyncDialog";
 import { getContractLockedReason } from "@/constants/contractStatus";
+import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
+import { HiddenFieldNote } from "@/components/shared/HiddenFieldNote";
+import { useContractScope } from "@/hooks/useDataScope";
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { validateUploadFile } from "@/utils/fileValidation";
@@ -47,11 +50,20 @@ function CustomerInfo({ customer }: { customer: ContractCustomer }) {
       ) : (
         <div className="grid grid-cols-2 gap-x-8 gap-y-3">
           <InfoField label="Họ tên" value={customer.fullName} wide />
-          <InfoField label="Số CCCD" value={customer.cccd} />
-          <InfoField label="Ngày cấp" value={formatIssueDate(customer.cccdIssueDate)} />
-          <InfoField label="Nơi cấp" value={customer.cccdIssuePlace} wide />
-          <InfoField label="Quê quán" value={customer.hometown} wide />
-          <InfoField label="Địa chỉ thường trú" value={customer.permanentAddress} wide />
+          <InfoField label="Số CCCD" value={customer.cccd} hiddenField={HIDDEN_FIELDS.customers.nationalId} />
+          <InfoField
+            label="Ngày cấp"
+            value={formatIssueDate(customer.cccdIssueDate)}
+            hiddenField={HIDDEN_FIELDS.customers.nationalIdIssueDate}
+          />
+          <InfoField label="Nơi cấp" value={customer.cccdIssuePlace} wide hiddenField={HIDDEN_FIELDS.customers.nationalIdIssuePlace} />
+          <InfoField label="Quê quán" value={customer.hometown} wide hiddenField={HIDDEN_FIELDS.customers.hometown} />
+          <InfoField
+            label="Địa chỉ thường trú"
+            value={customer.permanentAddress}
+            wide
+            hiddenField={HIDDEN_FIELDS.customers.permanentAddress}
+          />
         </div>
       )}
     </div>
@@ -85,16 +97,18 @@ function ContractInfoDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   contract: ContractDetail;
-  contractId: number;
+  contractId: string;
 }) {
   const queryClient = useQueryClient();
   const [docFile, setDocFile] = useState<File | null>(null);
-  const [uploadedDoc, setUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null);
+  const [uploadedDoc, setUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0);
   const replacing = !!docFile;
+  // Tiền cọc lúc mở form (bị ẩn theo vai trò → undefined)
+  const [initialDeposit] = useState(() => contract.depositAmount ?? undefined);
 
   const {
     register,
@@ -111,7 +125,8 @@ function ContractInfoDialog({
       // Cắt về yyyy-MM-dd: nếu BE trả dạng DateTime thì DatePicker và phép so "đã đổi" khi lưu vẫn đúng
       startDate: toDateOnly(contract.startDate) ?? "",
       siteAddress: contract.siteAddress,
-      depositAmount: contract.depositAmount,
+      // Bị che → null: để ô trống (không gửi khi lưu, BE giữ nguyên)
+      depositAmount: initialDeposit,
     },
   });
 
@@ -151,13 +166,13 @@ function ContractInfoDialog({
   const mutation = useMutation({
     mutationFn: async (form: ContractInfoForm) => {
       // PUT sửa từng phần: chỉ gửi field đã đổi (thay file mà không sửa gì thì chỉ gửi documentId).
-      // depositAmount ô trống = 0
-      const depositAmount = form.depositAmount ?? 0;
+      // depositAmount: xóa trống giá trị đang hiện = 0; trống từ lúc mở (bị ẩn / chưa có) → không gửi; nhập số (kể cả 0) thì gửi
+      const depositAmount = form.depositAmount ?? (initialDeposit === undefined ? undefined : 0);
       await updateContract(contractId, {
         ...(form.contractNumber !== contract.contractNumber ? { contractNumber: form.contractNumber } : {}),
         ...(form.startDate !== toDateOnly(contract.startDate) ? { startDate: form.startDate } : {}),
         ...(form.siteAddress !== contract.siteAddress ? { siteAddress: form.siteAddress } : {}),
-        ...(depositAmount !== (contract.depositAmount ?? 0) ? { depositAmount } : {}),
+        ...(depositAmount !== undefined && depositAmount !== initialDeposit ? { depositAmount } : {}),
         ...(uploadedDoc ? { documentId: uploadedDoc.id } : {}),
       });
     },
@@ -253,6 +268,7 @@ function ContractInfoDialog({
             {errors.depositAmount && (
               <p className="text-xs text-error">{errors.depositAmount.message}</p>
             )}
+            <HiddenFieldNote field={HIDDEN_FIELDS.contracts.depositAmount} />
           </div>
         </div>
 
@@ -291,7 +307,7 @@ function ContractInfoDialog({
 // ─── ContractTab ──────────────────────────────────────────────────────────────
 interface ContractTabProps {
   contract: ContractDetail;
-  contractId: number;
+  contractId: string;
   canEdit: boolean;
 }
 
@@ -307,7 +323,8 @@ export function ContractTab({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // BE chặn PUT /contracts khi HĐ đã hoàn thành / hủy (CONTRACT_NOT_ACTIVE). Quy ước: thiếu quyền → ẩn nút;
   // có quyền mà HĐ đã đóng → nút mờ + tooltip lý do
-  const lockedReason = getContractLockedReason(contract.status);
+  const { updateScopeReason } = useContractScope(contract);
+  const lockedReason = getContractLockedReason(contract.status, updateScopeReason);
 
   return (
     <div className="space-y-4">
@@ -348,7 +365,11 @@ export function ContractTab({
                   : "Tự tính khi có xe được nhập số ngày làm (mục Dịch vụ & xe)"
               }
             />
-            <InfoField label="Tiền cọc" value={formatCurrency(contract.depositAmount ?? 0)} />
+            <InfoField
+              label="Tiền cọc"
+              value={contract.depositAmount != null ? formatCurrency(contract.depositAmount) : undefined}
+              hiddenField={HIDDEN_FIELDS.contracts.depositAmount}
+            />
             <InfoField label="Địa chỉ công trường" value={contract.siteAddress} wide />
           </div>
 

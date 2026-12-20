@@ -15,7 +15,7 @@ export const insuranceSchema = z
   });
 export type InsuranceForm = z.infer<typeof insuranceSchema>;
 export interface InsuranceAutofillFields extends Partial<InsuranceForm> {
-  documentId: number;
+  documentId: string;
 }
 
 export const inspectionSchema = z
@@ -31,5 +31,5 @@ export const inspectionSchema = z
   });
 export type InspectionForm = z.infer<typeof inspectionSchema>;
 export interface InspectionAutofillFields extends Partial<InspectionForm> {
-  documentId: number;
+  documentId: string;
 }

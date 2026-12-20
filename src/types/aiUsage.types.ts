@@ -42,7 +42,7 @@ export interface AiUsagePurposeRow extends AiUsageCounters {
 
 export interface AiUsageUserRow extends AiUsageCounters {
   /** Thiếu key = lần gọi không gắn với người dùng nào (BE bỏ key khi null) */
-  userId?: number;
+  userId?: string;
   fullName?: string;
 }
 
@@ -63,5 +63,5 @@ export interface AiUsageParams {
   from: string;
   to: string;
   model?: string;
-  userId?: number;
+  userId?: string;
 }

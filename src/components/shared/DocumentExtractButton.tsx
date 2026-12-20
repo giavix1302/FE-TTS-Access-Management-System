@@ -67,7 +67,7 @@ export function ExtractWarnings({ warnings }: { warnings: string[] }) {
 // ─── Nút extract tự gọi API ───────────────────────────────────────────────────
 
 interface DocumentExtractButtonProps<TFields> {
-  documentId?: number;
+  documentId?: string;
   docType: ExtractDocumentType;
   onExtract: (fields: TFields) => void;
   disabled?: boolean;

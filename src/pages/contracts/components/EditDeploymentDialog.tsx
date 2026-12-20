@@ -37,13 +37,13 @@ const editSchema = z.object({
     .nullable()
     .optional(),
   note: z.string().max(500, "Tối đa 500 ký tự").optional(),
-  vehicleId: z.number().optional(),
+  vehicleId: z.string().optional(),
 });
 
 type EditForm = z.infer<typeof editSchema>;
 
 interface EditDeploymentDialogProps {
-  contractId: number;
+  contractId: string;
   /** Lần giao đang sửa (contractVehicle); undefined = đóng dialog */
   editItem?: ContractVehicle;
   /** Đổi xe cần hợp đồng active, quyền sửa hợp đồng và quyền xem xe. */
@@ -168,7 +168,7 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
                   control={control}
                   name="vehicleId"
                   render={({ field }) => (
-                    <Select disabled={!isContractActive} value={String(field.value ?? editItem.vehicle.id)} onValueChange={(value) => field.onChange(Number(value))}>
+                    <Select disabled={!isContractActive} value={String(field.value ?? editItem.vehicle.id)} onValueChange={field.onChange}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value={String(editItem.vehicle.id)}>{editItem.vehicle.model} · {editItem.vehicle.serialNumber}</SelectItem>

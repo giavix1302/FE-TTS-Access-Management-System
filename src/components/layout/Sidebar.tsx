@@ -5,6 +5,7 @@ import {
   FileText,
   Users,
   Bell,
+  BellRing,
   UserCog,
   Settings,
   BookOpen,
@@ -32,7 +33,7 @@ interface NavItem {
 }
 
 const NAV_MAIN: NavItem[] = [
-  { label: "Dashboard", icon: LayoutDashboard, to: "/", exact: true },
+  { label: "Tổng quan", icon: LayoutDashboard, to: "/", exact: true },
 ];
 
 const NAV_BUSINESS: NavItem[] = [
@@ -72,6 +73,12 @@ const NAV_ANALYTICS: NavItem[] = [
 
 const NAV_SYSTEM: NavItem[] = [
   { label: "Thông báo", icon: Bell, to: "/notifications" },
+  {
+    label: "Cấu hình thông báo",
+    icon: BellRing,
+    to: "/notification-settings",
+    guard: (_roles, permissions) => permissions.includes("notifications.manage"),
+  },
   {
     label: "Người dùng",
     icon: UserCog,

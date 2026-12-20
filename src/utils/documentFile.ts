@@ -4,7 +4,7 @@ import { getDocumentUrl } from "@/api/documents.api";
 // qua GET /documents/{id}/url (như FileCard làm khi xem trước)
 
 interface StoredDocument {
-  id: number;
+  id: string;
   sasUrl: string;
   sasExpiresAt?: string;
 }

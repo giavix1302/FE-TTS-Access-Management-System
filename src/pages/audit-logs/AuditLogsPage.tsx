@@ -43,14 +43,14 @@ export default function AuditLogsPage() {
   const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const debouncedEntityId = useDebounce(entityId.trim(), 400);
 
   const filters = {
     entityType: entityType || undefined,
     entityId: debouncedEntityId || undefined,
-    userId: userId ? Number(userId) : undefined,
+    userId: userId || undefined,
     from: fromDate || undefined,
     to: toDate || undefined,
   };
@@ -107,7 +107,7 @@ export default function AuditLogsPage() {
           setEntityId(value);
           setPage(1);
         }}
-        searchPlaceholder="Tìm theo ID bản ghi..."
+        searchPlaceholder="Dán đúng ID bản ghi..."
         activeFilterCount={
           Number(!!entityType) +
           Number(!!userId) +

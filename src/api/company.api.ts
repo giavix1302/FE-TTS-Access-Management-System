@@ -9,5 +9,5 @@ export const updateCompanySettings = (body: unknown) =>
 export const createBankAccount = (body: unknown) =>
   axiosInstance.post("/company-settings/bank-accounts", body).then((r) => r.data);
 
-export const updateBankAccount = (id: number, body: unknown) =>
+export const updateBankAccount = (id: string, body: unknown) =>
   axiosInstance.put(`/company-settings/bank-accounts/${id}`, body).then((r) => r.data);

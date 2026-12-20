@@ -40,6 +40,23 @@ function redirectToLogin(error: unknown) {
   window.location.href = buildLoginUrl();
 }
 
+// Đổi quyền / giới hạn ngày có hiệu lực khi token được làm mới, nhưng /auth/refresh chỉ trả accessToken
+// → gọi lại /auth/me để cập nhật permissions + dataScopes (docs-05122026 §3). Chạy nền, lỗi thì bỏ qua.
+// Cũng dùng để cập nhật hiddenFields (có hiệu lực ngay, docs-10122026-hidden-fields-remap): lưu vai trò của chính mình,
+// quay lại tab sau một lúc.
+// Chưa có user (vừa reload) thì AppLayout đang tự gọi /auth/me → không gọi trùng.
+export function syncCurrentUser() {
+  if (!useAuthStore.getState().user) return;
+  import("@/api/auth.api")
+    .then(({ getMe }) => getMe())
+    .then((res) => {
+      if (res?.success && res.data && useAuthStore.getState().accessToken) {
+        useAuthStore.getState().setUser(res.data);
+      }
+    })
+    .catch(() => {});
+}
+
 // Response interceptor — 401 → gọi POST /auth/refresh (cookie tự đính kèm)
 axiosInstance.interceptors.response.use(
   (response) => response,
@@ -86,6 +103,7 @@ axiosInstance.interceptors.response.use(
         const newToken = res.data.accessToken;
         useAuthStore.getState().setAccessToken(newToken);
         processQueue(null, newToken);
+        syncCurrentUser();
         originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return axiosInstance(originalRequest);
       }

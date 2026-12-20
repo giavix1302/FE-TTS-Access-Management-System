@@ -62,8 +62,8 @@ export default function QuotationTemplatesPage() {
   const [editTarget, setEditTarget] = useState<QuotationTemplate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuotationTemplate | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [previewingId, setPreviewingId] = useState<number | null>(null);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ url: string; fileName: string } | null>(null);
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
@@ -74,7 +74,7 @@ export default function QuotationTemplatesPage() {
   const templates = data?.data ?? [];
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteQuotationTemplate(id),
+    mutationFn: (id: string) => deleteQuotationTemplate(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.quotationTemplates.all });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.quotations.all });

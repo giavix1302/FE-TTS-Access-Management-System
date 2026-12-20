@@ -2,6 +2,8 @@ import { type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { applyApiErrors } from "@/utils/apiError";
 import { toDateOnly, todayInVietnam } from "@/utils/format";
+import { isFieldHiddenNow, omitUntouchedEmpty, type IsFieldHidden } from "@/utils/hiddenFields";
+import { HIDDEN_FIELDS, type HiddenFieldKey } from "@/constants/hiddenFields";
 import type {
   CreateVehicleBody,
   VehicleDetail,
@@ -31,6 +33,17 @@ const optionalPositive = (int = false) =>
 
 const maxYear = new Date().getFullYear() + 1;
 
+// Ô form → key ẩn field (docs-10122026-hidden-fields-remap). Chỉ còn người sở hữu + giá mua: form vẫn hiện đủ ô, nhưng khi
+// SỬA mà field bị ẩn thì GET không trả giá trị → ô trống → không gửi (gửi "" sẽ xóa giá trị cũ mà người dùng không thấy)
+export const VEHICLE_HIDDEN_FIELD_MAP = {
+  ownerName: HIDDEN_FIELDS.vehicles.ownerName,
+  purchasePrice: HIDDEN_FIELDS.vehicles.purchasePrice,
+} as const satisfies Record<string, HiddenFieldKey>;
+
+// Mặc định đọc danh sách ẩn lúc validate / submit → schema tạo 1 lần ở module vẫn đúng sau khi danh sách đổi
+const currentHidden: IsFieldHidden = isFieldHiddenNow;
+
+// Năm SX / loại động cơ bắt buộc; loại xe bắt buộc khi thêm. Không còn field nào trong 3 ô này bị che được
 export const makeVehicleSchema = (mode: "create" | "edit") =>
   z
     .object({
@@ -40,12 +53,13 @@ export const makeVehicleSchema = (mode: "create" | "edit") =>
       manufactureYear: z.preprocess(
         emptyToUndefined,
         z.coerce
-          .number({ error: "Bắt buộc nhập năm sản xuất" })
+          .number({ error: "Phải là số" })
           .int("Phải là số nguyên")
           .min(1900, "Năm không hợp lệ (từ 1900)")
-          .max(maxYear, `Năm không hợp lệ (tối đa ${maxYear})`),
+          .max(maxYear, `Năm không hợp lệ (tối đa ${maxYear})`)
+          .optional(),
       ),
-      engineType: z.enum(["Fuel", "Electric"], { error: "Bắt buộc chọn loại động cơ" }),
+      engineType: z.enum(["Fuel", "Electric"], { error: "Bắt buộc chọn loại động cơ" }).optional(),
       // Thêm: bắt buộc. Sửa: xe cũ có thể chưa có loại → để trống = giữ nguyên
       vehicleType: z
         .enum(["telescopic_boom", "articulating_boom", "scissor", "vertical_mast", "spider"])
@@ -77,6 +91,12 @@ export const makeVehicleSchema = (mode: "create" | "edit") =>
       if (!v.serialNumber) {
         ctx.addIssue({ code: "custom", path: ["serialNumber"], message: "Bắt buộc nhập số chế tạo" });
       }
+      if (v.manufactureYear == null) {
+        ctx.addIssue({ code: "custom", path: ["manufactureYear"], message: "Bắt buộc nhập năm sản xuất" });
+      }
+      if (!v.engineType) {
+        ctx.addIssue({ code: "custom", path: ["engineType"], message: "Bắt buộc chọn loại động cơ" });
+      }
       if (mode === "create" && !v.vehicleType) {
         ctx.addIssue({ code: "custom", path: ["vehicleType"], message: "Bắt buộc chọn loại xe" });
       }
@@ -97,7 +117,7 @@ export const EMPTY_VEHICLE_FORM: VehicleFormInput = {
   model: "",
   manufacturer: "",
   manufactureYear: "",
-  engineType: undefined as unknown as "Fuel",
+  engineType: undefined,
   vehicleType: undefined,
   capacity: "",
   occupancy: "",
@@ -117,7 +137,7 @@ export const vehicleToFormValues = (v: VehicleDetail): VehicleFormInput => ({
   serialNumber: v.serialNumber,
   model: v.model,
   manufacturer: v.manufacturer,
-  manufactureYear: v.manufactureYear,
+  manufactureYear: v.manufactureYear ?? "",
   engineType: v.engineType,
   vehicleType: v.vehicleType ?? undefined,
   capacity: v.capacity ?? "",
@@ -138,11 +158,8 @@ export const vehicleToFormValues = (v: VehicleDetail): VehicleFormInput => ({
 // (số / ngày đã có không xóa về trống được — chặn trước bằng blockClearedVehicleFields).
 // note / ownerName là chuỗi tùy chọn: PUT gửi "" = xóa; POST để trống thì không gửi.
 // vehicleType: không gửi = giữ loại cũ. lat/lng chỉ gửi khi có đủ cặp.
-// JSON bỏ key undefined nên các ô trống tự không gửi
-export const toVehicleBody = (
-  v: VehicleFormValues,
-  mode: "create" | "edit" = "edit",
-): VehicleUpsertBody => {
+// JSON bỏ key undefined nên các ô trống tự không gửi. Chuỗi trống từ lúc mở form sửa (kể cả field bị ẩn): xem toEditVehicleBody
+export const toVehicleBody = (v: VehicleFormValues, mode: "create" | "edit" = "edit"): VehicleUpsertBody => {
   const optionalText = (s?: string) => (mode === "edit" ? (s ?? "") : s || undefined);
   return {
     model: v.model,
@@ -184,8 +201,11 @@ export const blockClearedVehicleFields = (
   vehicle: VehicleDetail,
   values: VehicleFormValues,
   form: VehicleFormApi,
+  isHidden: IsFieldHidden = currentHidden,
 ): boolean => {
   const cleared = NON_CLEARABLE_FIELDS.filter((f) => {
+    const hiddenKey = (VEHICLE_HIDDEN_FIELD_MAP as Partial<Record<string, HiddenFieldKey>>)[f];
+    if (hiddenKey && isHidden(hiddenKey)) return false;
     const before: unknown = vehicle[f];
     const after: unknown = values[f];
     return before != null && before !== "" && (after == null || after === "");
@@ -207,10 +227,10 @@ export const normalizeSerial = (s?: string | null) => (s ?? "").trim().toUpperCa
  * Body PUT sửa xe: như `toVehicleBody` + `serialNumber` chỉ khi đổi thật (so sau khi chuẩn hóa) — không đổi thì
  * không gửi, tránh BE kiểm tra trùng vô ích. Trùng xe khác → 400/409 SERIAL_NUMBER_ALREADY_EXISTS (field serialNumber)
  */
-export const toEditVehicleBody = (v: VehicleFormValues, vehicle: VehicleDetail) => {
+export const toEditVehicleBody = (v: VehicleFormValues, vehicle: VehicleDetail, initial: VehicleFormInput) => {
   const serial = normalizeSerial(v.serialNumber);
   return {
-    ...toVehicleBody(v, "edit"),
+    ...omitUntouchedEmpty(toVehicleBody(v, "edit"), initial),
     ...(serial !== normalizeSerial(vehicle.serialNumber) ? { serialNumber: serial } : {}),
   };
 };
@@ -218,7 +238,9 @@ export const toEditVehicleBody = (v: VehicleFormValues, vehicle: VehicleDetail) 
 export const toCreateVehicleBody = (v: VehicleFormValues): CreateVehicleBody => ({
   serialNumber: normalizeSerial(v.serialNumber),
   ...toVehicleBody(v, "create"),
-  // Schema create đã bắt buộc vehicleType
+  // Schema create đã bắt buộc 3 field này
+  manufactureYear: v.manufactureYear!,
+  engineType: v.engineType!,
   vehicleType: v.vehicleType!,
 });
 

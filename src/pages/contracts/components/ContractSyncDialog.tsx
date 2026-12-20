@@ -66,7 +66,7 @@ export function ContractSyncDialog({
   onClose,
 }: {
   contract: ContractDetail;
-  contractId: number;
+  contractId: string;
   file: File;
   onClose: () => void;
 }) {

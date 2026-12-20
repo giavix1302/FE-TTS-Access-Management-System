@@ -70,7 +70,7 @@ export function pickSyncFieldValues(result: RecordSyncResult | null, selected: S
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const calcLineTotal = (s: { unitPrice?: number; quantity?: number; duration?: number }) =>
+const calcLineTotal = (s: { unitPrice?: number | null; quantity?: number; duration?: number }) =>
   round2((s.unitPrice ?? 0) * (s.quantity ?? 0) * (s.duration ?? 1));
 
 /** Giá trị dòng sau khi sửa: field trong changedFields lấy từ file, còn lại giữ như hệ thống */
@@ -79,13 +79,13 @@ function mergedLine(line: SyncLine): SyncLineSnapshot | undefined {
   const merged: SyncLineSnapshot = { ...line.current };
   for (const f of line.changedFields) {
     if (f === "unit") merged.unit = line.fromFile.unit;
-    else merged[f] = line.fromFile[f];
+    else merged[f] = line.fromFile[f] ?? undefined;
   }
   return merged;
 }
 
 export interface SyncTotalsPreview {
-  subtotal: number;
+  subtotal?: number;
   taxAmount?: number;
   totalAmount?: number;
 }
@@ -97,7 +97,20 @@ export interface SyncTotalsPreview {
  */
 export function computeSyncTotals(result: RecordSyncResult, selected: Set<string>): SyncTotalsPreview | null {
   if (!result.totals) return null;
+  // Tạm tính hiện tại bị ẩn theo vai trò → không có gốc để tính "Sau áp dụng"
+  if (result.totals.current.subtotal == null) return {};
   let subtotal = result.totals.current.subtotal;
+  // Đơn giá / thành tiền dòng hiện tại bị che (null) → không tính được phần chênh lệch của dòng đó, đừng coi là 0
+  const lines = result.lineItems ?? [];
+  const missingCurrentPrice = lines.some(
+    (line, i) =>
+      selected.has(lineKey(i)) &&
+      (line.status === "removed" || line.status === "changed") &&
+      line.current != null &&
+      line.current.lineTotal == null &&
+      line.current.unitPrice == null,
+  );
+  if (missingCurrentPrice) return {};
   (result.lineItems ?? []).forEach((line, i) => {
     if (!selected.has(lineKey(i))) return;
     const currentTotal = line.current ? (line.current.lineTotal ?? calcLineTotal(line.current)) : 0;
@@ -152,10 +165,10 @@ function buildLineUpdate(line: SyncLine): UpdateLineItemInput {
  * Dòng lỗi vẫn làm tiếp, trả về danh sách lỗi. `addendumId`: dòng thêm mới thuộc phụ lục — thiếu thì dòng vào HĐ gốc.
  */
 async function applyLineChanges(
-  contractId: number,
+  contractId: string,
   lines: SyncLine[],
   selected: Set<string>,
-  addendumId?: number,
+  addendumId?: string,
 ): Promise<SyncLineFailure[]> {
   const failures: SyncLineFailure[] = [];
   const picked = lines.filter((_, i) => selected.has(lineKey(i)));
@@ -210,10 +223,10 @@ export async function applyRecordSync({
 }: {
   result: RecordSyncResult | null;
   selected: Set<string>;
-  documentId?: number;
+  documentId?: string;
   update: (body: Record<string, string | number>) => Promise<unknown>;
   /** HĐ / phụ lục: nơi ghi dòng dịch vụ */
-  lines?: { contractId: number; addendumId?: number };
+  lines?: { contractId: string; addendumId?: string };
 }): Promise<SyncApplyOutcome> {
   const body: Record<string, string | number> = pickSyncFieldValues(result, selected);
   if (documentId) body.documentId = documentId;

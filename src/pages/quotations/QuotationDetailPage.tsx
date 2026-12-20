@@ -25,8 +25,12 @@ import { getCustomerById } from "@/api/customers.api";
 import { deleteQuotation, getQuotationById } from "@/api/quotations.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
+import { cn } from "@/lib/utils";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
+import { AppTooltip } from "@/components/shared/AppTooltip";
+import { useQuotationScope } from "@/hooks/useDataScope";
 import { getApiError, getApiErrorStatus } from "@/utils/apiError";
-import { formatCurrency, formatDate, formatDateTime, formatIssueDate } from "@/utils/format";
+import { formatMoney, formatCurrency, formatDate, formatDateTime, formatIssueDate } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { CustomerDetail } from "@/types/customer.types";
 import type { QuotationDetail, QuotationLineItem } from "@/types/quotation.types";
@@ -44,7 +48,13 @@ function formatNumber(value: number) {
 
 // ─── Bảng dòng dịch vụ ────────────────────────────────────────────────────────
 function LineItemsTable({ lines }: { lines: QuotationLineItem[] }) {
-  const sorted = [...lines].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  const sorted = [...lines].sort((a, b) => a.sortOrder - b.sortOrder);
+  // Đơn giá / thành tiền dòng bị ẩn theo vai trò (dùng chung key với dòng HĐ) → giữ cột, hiện "******", không hiện 0 ₫
+  const { isFieldHidden } = usePermission();
+  const priceHidden = isFieldHidden(HIDDEN_FIELDS.lineItems.unitPrice);
+  const totalHidden = isFieldHidden(HIDDEN_FIELDS.lineItems.lineTotal);
+  const money = (v: number | null | undefined, hidden: boolean) =>
+    hidden ? HIDDEN_VALUE_MASK : v != null ? formatCurrency(v) : "—";
   const th = "px-3 py-2 text-left text-[length:var(--fs-sm)] font-medium text-text-secondary";
   return (
     <>
@@ -70,7 +80,7 @@ function LineItemsTable({ lines }: { lines: QuotationLineItem[] }) {
                   {line.note && <p className="mt-0.5 whitespace-pre-line text-text-secondary">{line.note}</p>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right text-text-primary">
-                  {formatCurrency(line.unitPrice)}
+                  {money(line.unitPrice, priceHidden)}
                   <span className="text-text-secondary">/{line.unit}</span>
                 </td>
                 <td className="px-3 py-2.5 text-right text-text-primary">{formatNumber(line.quantity)}</td>
@@ -78,7 +88,7 @@ function LineItemsTable({ lines }: { lines: QuotationLineItem[] }) {
                   {line.duration != null ? `${formatNumber(line.duration)} ${line.unit}` : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium text-text-primary">
-                  {formatCurrency(line.lineTotal)}
+                  {money(line.lineTotal, totalHidden)}
                 </td>
               </tr>
             ))}
@@ -95,10 +105,18 @@ function LineItemsTable({ lines }: { lines: QuotationLineItem[] }) {
             </p>
             {line.note && <p className="whitespace-pre-line text-text-secondary">{line.note}</p>}
             <p className="text-text-secondary">
-              {formatCurrency(line.unitPrice)}/{line.unit} × {formatNumber(line.quantity)}
+              {priceHidden
+                ? `${HIDDEN_VALUE_MASK}/${line.unit} × `
+                : line.unitPrice != null
+                  ? `${formatCurrency(line.unitPrice)}/${line.unit} × `
+                  : ""}
+              {formatNumber(line.quantity)}
+              {!priceHidden && line.unitPrice == null ? ` ${line.unit}` : ""}
               {line.duration != null ? ` × ${formatNumber(line.duration)} ${line.unit}` : ""}
             </p>
-            <p className="text-right font-medium text-text-primary">{formatCurrency(line.lineTotal)}</p>
+            {(totalHidden || line.lineTotal != null) && (
+              <p className="text-right font-medium text-text-primary">{money(line.lineTotal, totalHidden)}</p>
+            )}
           </div>
         ))}
       </div>
@@ -149,11 +167,20 @@ function QuotationCustomerInfo({
       ) : detail?.customerType === "individual" ? (
         <div className="grid grid-cols-2 gap-x-8 gap-y-3">
           <InfoField label="Họ tên" value={detail.fullName} wide />
-          <InfoField label="Số CCCD" value={detail.nationalId} />
-          <InfoField label="Ngày cấp" value={formatIssueDate(detail.nationalIdIssueDate)} />
-          <InfoField label="Nơi cấp" value={detail.nationalIdIssuePlace} wide />
-          <InfoField label="Quê quán" value={detail.hometown} wide />
-          <InfoField label="Địa chỉ thường trú" value={detail.permanentAddress} wide />
+          <InfoField label="Số CCCD" value={detail.nationalId} hiddenField={HIDDEN_FIELDS.customers.nationalId} />
+          <InfoField
+            label="Ngày cấp"
+            value={formatIssueDate(detail.nationalIdIssueDate)}
+            hiddenField={HIDDEN_FIELDS.customers.nationalIdIssueDate}
+          />
+          <InfoField label="Nơi cấp" value={detail.nationalIdIssuePlace} wide hiddenField={HIDDEN_FIELDS.customers.nationalIdIssuePlace} />
+          <InfoField label="Quê quán" value={detail.hometown} wide hiddenField={HIDDEN_FIELDS.customers.hometown} />
+          <InfoField
+            label="Địa chỉ thường trú"
+            value={detail.permanentAddress}
+            wide
+            hiddenField={HIDDEN_FIELDS.customers.permanentAddress}
+          />
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-x-8 gap-y-3">
@@ -167,11 +194,12 @@ function QuotationCustomerInfo({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const quotationId = Number(id);
+  const quotationId = id ?? "";
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
+  const totalsHidden = isFieldHidden(HIDDEN_FIELDS.quotations.totals);
   const canView = hasPermission("quotations.view");
   const canUpdate = hasPermission("quotations.update");
   const canDelete = hasPermission("quotations.delete");
@@ -190,16 +218,18 @@ export default function QuotationDetailPage() {
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: QUERY_KEYS.quotations.detail(quotationId),
     queryFn: () => getQuotationById(quotationId),
-    enabled: canView && Number.isFinite(quotationId),
+    enabled: canView && !!quotationId,
     // Tự hiện lỗi / "không tìm thấy" ngay trong trang
     meta: { silentError: true },
   });
   const quotation = data?.data;
+  // Có quyền nhưng báo giá ngoài phạm vi (docs-05122026, tính theo ngày tạo) → nút mờ + tooltip lý do
+  const { updateScopeReason, deleteScopeReason } = useQuotationScope(quotation);
 
   // Chi tiết KH cho khối "Khách hàng" — lỗi thì im lặng, khối tự lùi về chỉ hiện tên
   const customerId = quotation?.customer.id;
   const { data: customerRes } = useQuery({
-    queryKey: QUERY_KEYS.customers.detail(customerId ?? 0),
+    queryKey: QUERY_KEYS.customers.detail(customerId ?? ""),
     queryFn: () => getCustomerById(customerId!),
     enabled: canViewCustomer && customerId != null,
     meta: { silentError: true },
@@ -270,7 +300,7 @@ export default function QuotationDetailPage() {
 
   if (isError || !quotation) {
     const notFound =
-      !Number.isFinite(quotationId) ||
+      !quotationId ||
       getApiErrorStatus(error) === 404 ||
       getApiError(error).code === "QUOTATION_NOT_FOUND";
     return (
@@ -328,15 +358,18 @@ export default function QuotationDetailPage() {
           {/* Sửa nằm ở header card "Thông tin báo giá" (giống card "Thông tin hợp đồng") */}
           {canDelete && (
             <div className="flex shrink-0 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setDeleteOpen(true)}
-                className="flex-1 cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:flex-none"
-              >
-                <Trash2 size={14} />
-                Xóa
-              </Button>
+              <AppTooltip content={deleteScopeReason}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!!deleteScopeReason}
+                  onClick={() => setDeleteOpen(true)}
+                  className="flex-1 cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:flex-none"
+                >
+                  <Trash2 size={14} />
+                  Xóa
+                </Button>
+              </AppTooltip>
             </div>
           )}
         </div>
@@ -349,10 +382,18 @@ export default function QuotationDetailPage() {
           <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
             <span className="font-medium text-text-primary">Thông tin báo giá</span>
             {canUpdate && (
-              <Button variant="outline" size="sm" onClick={openEdit} className="cursor-pointer">
-                <Pencil size={14} />
-                Chỉnh sửa
-              </Button>
+              <AppTooltip content={updateScopeReason}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!!updateScopeReason}
+                  onClick={openEdit}
+                  className="cursor-pointer"
+                >
+                  <Pencil size={14} />
+                  Chỉnh sửa
+                </Button>
+              </AppTooltip>
             )}
           </div>
           <div className="p-5">
@@ -379,20 +420,34 @@ export default function QuotationDetailPage() {
               <LineItemsTable lines={quotation.lineItems} />
             </div>
 
-            <div className="ml-auto mt-4 max-w-sm space-y-1.5 rounded-lg bg-primary-light px-4 py-3 text-[length:var(--fs-sm)]">
-              <div className="flex justify-between text-text-secondary">
-                <span>Tạm tính</span>
-                <span className="font-medium text-text-primary">{formatCurrency(quotation.subtotal)}</span>
+            {/* Tiền bị ẩn theo vai trò (quotations.totals) → BE trả null: hiện "******". Không bị ẩn mà null cả 3 thì bỏ khối */}
+            {(totalsHidden || quotation.subtotal != null || quotation.taxAmount != null || quotation.totalAmount != null) && (
+              <div className="ml-auto mt-4 max-w-sm space-y-1.5 rounded-lg bg-primary-light px-4 py-3 text-[length:var(--fs-sm)]">
+                {(totalsHidden || quotation.subtotal != null) && (
+                  <div className="flex justify-between text-text-secondary">
+                    <span>Tạm tính</span>
+                    <span className="font-medium text-text-primary">{totalsHidden ? HIDDEN_VALUE_MASK : formatMoney(quotation.subtotal)}</span>
+                  </div>
+                )}
+                {(totalsHidden || quotation.taxAmount != null) && (
+                  <div className="flex justify-between text-text-secondary">
+                    <span>VAT{quotation.vatRate != null ? ` ${formatNumber(quotation.vatRate)}%` : ""}</span>
+                    <span className="font-medium text-text-primary">{totalsHidden ? HIDDEN_VALUE_MASK : formatMoney(quotation.taxAmount)}</span>
+                  </div>
+                )}
+                {(totalsHidden || quotation.totalAmount != null) && (
+                  <div
+                    className={cn(
+                      "flex items-center justify-between",
+                      (totalsHidden || quotation.subtotal != null || quotation.taxAmount != null) && "border-t border-primary/15 pt-1.5",
+                    )}
+                  >
+                    <span className="font-medium text-text-primary">Tổng cộng</span>
+                    <span className="text-base font-semibold text-primary">{totalsHidden ? HIDDEN_VALUE_MASK : formatMoney(quotation.totalAmount)}</span>
+                  </div>
+                )}
               </div>
-              <div className="flex justify-between text-text-secondary">
-                <span>VAT {formatNumber(quotation.vatRate)}%</span>
-                <span className="font-medium text-text-primary">{formatCurrency(quotation.taxAmount)}</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-primary/15 pt-1.5">
-                <span className="font-medium text-text-primary">Tổng cộng</span>
-                <span className="text-base font-semibold text-primary">{formatCurrency(quotation.totalAmount)}</span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -402,15 +457,18 @@ export default function QuotationDetailPage() {
             <div className={cardHeader}>
               <h2 className={cardTitle}>File báo giá</h2>
               {canUpdate && doc && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={openGenerate}
-                  className="cursor-pointer gap-1.5 hover:bg-primary-light hover:text-primary"
-                >
-                  <RefreshCw size={14} />
-                  Sinh lại file
-                </Button>
+                <AppTooltip content={updateScopeReason}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!!updateScopeReason}
+                    onClick={openGenerate}
+                    className="cursor-pointer gap-1.5 hover:bg-primary-light hover:text-primary"
+                  >
+                    <RefreshCw size={14} />
+                    Sinh lại file
+                  </Button>
+                </AppTooltip>
               )}
             </div>
             <div className="space-y-3 p-5">
@@ -421,14 +479,17 @@ export default function QuotationDetailPage() {
                     Báo giá đã sửa sau lần sinh file gần nhất. File chưa cập nhật.
                   </p>
                   {canUpdate && (
-                    <Button
-                      size="sm"
-                      onClick={openGenerate}
-                      className="shrink-0 cursor-pointer gap-1.5 bg-warning text-white hover:bg-warning/90"
-                    >
-                      <RefreshCw size={14} />
-                      Sinh lại file
-                    </Button>
+                    <AppTooltip content={updateScopeReason}>
+                      <Button
+                        size="sm"
+                        disabled={!!updateScopeReason}
+                        onClick={openGenerate}
+                        className="shrink-0 cursor-pointer gap-1.5 bg-warning text-white hover:bg-warning/90"
+                      >
+                        <RefreshCw size={14} />
+                        Sinh lại file
+                      </Button>
+                    </AppTooltip>
                   )}
                 </div>
               )}
@@ -461,10 +522,17 @@ export default function QuotationDetailPage() {
                   description="Báo giá chưa sinh được file Word."
                   action={
                     canUpdate ? (
-                      <Button size="sm" onClick={openGenerate} className="cursor-pointer gap-1.5">
-                        <FilePlus2 size={14} />
-                        Sinh file
-                      </Button>
+                      <AppTooltip content={updateScopeReason}>
+                        <Button
+                          size="sm"
+                          disabled={!!updateScopeReason}
+                          onClick={openGenerate}
+                          className="cursor-pointer gap-1.5"
+                        >
+                          <FilePlus2 size={14} />
+                          Sinh file
+                        </Button>
+                      </AppTooltip>
                     ) : undefined
                   }
                 />
@@ -473,7 +541,7 @@ export default function QuotationDetailPage() {
           </div>
 
           {doc && (canUpdate || quotation.shareLink) && (
-            <ShareLinkCard quotation={quotation} canUpdate={canUpdate} />
+            <ShareLinkCard quotation={quotation} canUpdate={canUpdate} disabledReason={updateScopeReason} />
           )}
         </div>
       </div>

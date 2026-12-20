@@ -53,6 +53,21 @@ function LocationLink({ v }: { v: VehicleListItem }) {
   );
 }
 
+// Thiếu engineType (chưa có / bị ẩn) → không đoán là xăng dầu
+function EngineChip({ engineType, size = "md" }: { engineType?: string; size?: "md" | "sm" }) {
+  if (!engineType) return <span className="text-text-secondary">—</span>;
+  const isElectric = engineType === "Electric";
+  return (
+    <span
+      className={`inline-flex items-center rounded-full font-medium ${
+        size === "sm" ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[length:var(--fs-sm)]"
+      } ${isElectric ? "bg-primary-light text-primary" : "bg-warning-light text-warning"}`}
+    >
+      {isElectric ? "Điện" : "Xăng/Dầu"}
+    </span>
+  );
+}
+
 function CurrentContractInfo({ contract }: { contract: NonNullable<VehicleListItem["currentContract"]> }) {
   const details = [contract.customerName, contract.siteAddress].filter(Boolean).join(" · ");
   return (
@@ -178,20 +193,7 @@ export default function VehicleListPage() {
     {
       id: "engine_type",
       header: "Động cơ",
-      cell: ({ row }) => {
-        const isElectric = row.original.engineType === "Electric";
-        return (
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium ${
-              isElectric
-                ? "bg-primary-light text-primary"
-                : "bg-warning-light text-warning"
-            }`}
-          >
-            {isElectric ? "Điện" : "Xăng/Dầu"}
-          </span>
-        );
-      },
+      cell: ({ row }) => <EngineChip engineType={row.original.engineType} />,
     },
     {
       id: "work_height",
@@ -273,7 +275,10 @@ export default function VehicleListPage() {
         }}
         searchPlaceholder="Tìm theo model, số chế tạo, hãng..."
         activeFilterCount={
-          Number(!!statusFilter) + Number(!!typeFilter) + Number(!!minHeight) + Number(!!maxHeight)
+          Number(!!statusFilter) +
+          Number(!!typeFilter) +
+          Number(!!minHeight) +
+          Number(!!maxHeight)
         }
         onClearFilters={() => {
           setStatusFilter("");
@@ -442,7 +447,6 @@ export default function VehicleListPage() {
           vehicles.map((v) => {
             const { label: statusLabel, className: statusClass } =
               getVehicleStatusBadge(v.status);
-            const isElectric = v.engineType === "Electric";
             return (
               <div
                 key={v.id}
@@ -480,17 +484,13 @@ export default function VehicleListPage() {
                   </div>
                   <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                     <span className="text-[length:var(--fs-sm)] text-text-secondary">
-                      {v.manufacturer} · {v.manufactureYear}
+                      {[v.manufacturer, v.manufactureYear].filter(Boolean).join(" · ")}
                     </span>
                     {v.vehicleType && <VehicleTypeChip type={v.vehicleType} size="sm" />}
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${isElectric ? "bg-primary-light text-primary" : "bg-warning-light text-warning"}`}
-                    >
-                      {isElectric ? "Điện" : "Xăng/Dầu"}
-                    </span>
-                    <span className="text-[length:var(--fs-sm)] text-text-secondary">
-                      Cao LV: {v.workHeight != null ? `${v.workHeight}m` : "—"}
-                    </span>
+                    {v.engineType && <EngineChip engineType={v.engineType} size="sm" />}
+                      <span className="text-[length:var(--fs-sm)] text-text-secondary">
+                        Cao LV: {v.workHeight != null ? `${v.workHeight}m` : "—"}
+                      </span>
                     {v.lat != null && v.lng != null && <LocationLink v={v} />}
                   </div>
                   {v.currentContract && (

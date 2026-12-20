@@ -25,21 +25,24 @@ import { createLineItem, updateLineItem } from "@/api/contracts.api";
 import { getServiceCatalog } from "@/api/service-catalog.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { applyApiErrors, getApiError, isConcurrentUpdateError } from "@/utils/apiError";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency, shortId } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { matchesSearch, sortServices } from "@/utils/serviceCatalog";
 import { PickList } from "@/pages/contracts/components/PickList";
 import { cn } from "@/lib/utils";
+import { HiddenFieldNote } from "@/components/shared/HiddenFieldNote";
 import type { LineItem } from "@/types/contract.types";
 
 // Đơn giá / số lượng: > 0, decimal(18,2). Gửi JSON number, giới hạn 2 số lẻ ở ô nhập
 const hasAtMost2Decimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
 
 const lineSchema = z.object({
-  serviceId: z.number().optional(),
+  serviceId: z.string().optional(),
   unit: z.string({ error: "Vui lòng chọn đơn vị" }).min(1, "Vui lòng chọn đơn vị"),
-  unitPrice: z.number({ error: "Bắt buộc nhập đơn giá" }).positive("Đơn giá phải lớn hơn 0"),
+  // Bắt buộc kiểm ở onSubmit: sửa dòng mà đơn giá đang bị ẩn thì ô trống = giữ nguyên
+  unitPrice: z.number({ error: "Bắt buộc nhập đơn giá" }).positive("Đơn giá phải lớn hơn 0").optional(),
   quantity: z
     .number({ error: "Bắt buộc nhập số lượng" })
     .positive("Số lượng phải lớn hơn 0")
@@ -58,9 +61,9 @@ type LineForm = z.infer<typeof lineSchema>;
 interface LineItemDialogProps {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  contractId: number;
+  contractId: string;
   /** Thêm dòng vào phụ lục này; không có = dòng HĐ gốc. Bỏ qua khi sửa */
-  addendum?: { id: number; addendumNumber?: string };
+  addendum?: { id: string; addendumNumber?: string };
   /** Có = sửa dòng (chỉ đổi giá / số lượng / thứ tự / ghi chú) */
   editItem?: LineItem;
 }
@@ -74,7 +77,11 @@ export function LineItemDialog({
 }: LineItemDialogProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
+  // Ẩn field theo vai trò (chỉ che khi đọc): thành tiền bị che → bỏ dòng tạm tính; đơn giá bị che → form sửa không điền
+  // sẵn được, ô để trống thì không gửi (giữ giá trị cũ)
+  const hideLineTotal = isFieldHidden(HIDDEN_FIELDS.lineItems.lineTotal);
+  const unitPriceHidden = isFieldHidden(HIDDEN_FIELDS.lineItems.unitPrice);
   const isEdit = !!editItem;
   const canCreateService = hasPermission("service_catalog.create");
   const [serviceSearch, setServiceSearch] = useState("");
@@ -104,7 +111,7 @@ export function LineItemDialog({
     reset(
       editItem
         ? {
-            unitPrice: editItem.unitPrice,
+            unitPrice: editItem.unitPrice ?? undefined,
             quantity: editItem.quantity,
             unit: editItem.unit,
             duration: editItem.duration,
@@ -163,7 +170,7 @@ export function LineItemDialog({
     mutationFn: (v: LineForm) =>
       editItem
         ? updateLineItem(contractId, editItem.id, {
-            unitPrice: v.unitPrice,
+            ...(v.unitPrice != null ? { unitPrice: v.unitPrice } : {}),
             quantity: v.quantity,
             ...(v.unit !== editItem.unit ? { unit: v.unit } : {}),
             ...(allowDuration && (v.duration ?? 0) !== (editItem.duration ?? 0) ? { duration: v.duration ?? 0 } : {}),
@@ -173,7 +180,7 @@ export function LineItemDialog({
           })
         : createLineItem(contractId, {
             serviceId: v.serviceId!,
-            unitPrice: v.unitPrice,
+            unitPrice: v.unitPrice!,
             quantity: v.quantity,
             unit: v.unit,
             ...(allowDuration && v.duration != null ? { duration: v.duration } : {}),
@@ -218,6 +225,10 @@ export function LineItemDialog({
       setError("serviceId", { message: "Vui lòng chọn dịch vụ" });
       return;
     }
+    if (v.unitPrice == null && !(isEdit && unitPriceHidden)) {
+      setError("unitPrice", { message: "Bắt buộc nhập đơn giá" });
+      return;
+    }
     const serviceAllowsVehicle = isEdit ? editItem.service.allowVehicle : selectedService?.allowVehicle;
     if (serviceAllowsVehicle && !Number.isInteger(v.quantity)) {
       setError("quantity", { message: "Dòng thuê xe yêu cầu số lượng xe là số nguyên" });
@@ -240,7 +251,7 @@ export function LineItemDialog({
             {!isEdit && (
               <p className="rounded-md bg-bg-page px-3 py-2 text-[length:var(--fs-sm)] text-text-secondary">
                 {addendum
-                  ? `Thuộc phụ lục ${addendum.addendumNumber || `#${addendum.id}`} — tiền tính vào phụ lục, không cộng vào tổng hợp đồng gốc.`
+                  ? `Thuộc phụ lục ${addendum.addendumNumber || `#${shortId(addendum.id)}`} — tiền tính vào phụ lục, không cộng vào tổng hợp đồng gốc.`
                   : "Thuộc hợp đồng gốc."}
               </p>
             )}
@@ -393,7 +404,7 @@ export function LineItemDialog({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="line-unit-price">
-                  Đơn giá (₫) <span className="text-error">*</span>
+                  Đơn giá (₫) {!(isEdit && unitPriceHidden) && <span className="text-error">*</span>}
                 </Label>
                 <Controller
                   control={control}
@@ -410,6 +421,7 @@ export function LineItemDialog({
                 {errors.unitPrice && (
                   <p className="text-[length:var(--fs-sm)] text-error">{errors.unitPrice.message}</p>
                 )}
+                {isEdit && <HiddenFieldNote field={HIDDEN_FIELDS.lineItems.unitPrice} />}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="line-quantity">
@@ -499,7 +511,7 @@ export function LineItemDialog({
                   Thành tiền (tạm tính)
                 </span>
                 <span className="text-[length:var(--fs-base)] font-semibold text-primary">
-                  {formatCurrency(previewTotal)}
+                  {hideLineTotal ? HIDDEN_VALUE_MASK : formatCurrency(previewTotal)}
                 </span>
               </div>
             )}

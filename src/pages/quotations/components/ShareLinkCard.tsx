@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import {
   buildQuotationShareUrl,
   createQuotationShareLink,
@@ -31,9 +32,11 @@ interface ShareLinkCardProps {
   quotation: QuotationDetail;
   /** quotations.update — tạo / tạo mới / thu hồi. Không có: chỉ xem + copy link đang hoạt động */
   canUpdate: boolean;
+  /** Có quyền nhưng báo giá ngoài phạm vi quotations.update (canUpdate của chi tiết = false) → nút mờ + lý do */
+  disabledReason?: string;
 }
 
-export function ShareLinkCard({ quotation, canUpdate }: ShareLinkCardProps) {
+export function ShareLinkCard({ quotation, canUpdate, disabledReason }: ShareLinkCardProps) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const [days, setDays] = useState("7");
@@ -141,24 +144,30 @@ export function ShareLinkCard({ quotation, canUpdate }: ShareLinkCardProps) {
             {canUpdate && (
               <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
                 {expirySelect}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setConfirm("renew")}
-                  className="cursor-pointer gap-1.5 hover:bg-primary-light hover:text-primary"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Tạo link mới
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setConfirm("revoke")}
-                  className="cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:ml-auto"
-                >
-                  <Unlink className="h-4 w-4" />
-                  Thu hồi
-                </Button>
+                <AppTooltip content={disabledReason}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!!disabledReason}
+                    onClick={() => setConfirm("renew")}
+                    className="cursor-pointer gap-1.5 hover:bg-primary-light hover:text-primary"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    Tạo link mới
+                  </Button>
+                </AppTooltip>
+                <AppTooltip content={disabledReason}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!!disabledReason}
+                    onClick={() => setConfirm("revoke")}
+                    className="cursor-pointer gap-1.5 text-error hover:bg-error hover:text-white sm:ml-auto"
+                  >
+                    <Unlink className="h-4 w-4" />
+                    Thu hồi
+                  </Button>
+                </AppTooltip>
               </div>
             )}
           </>
@@ -166,15 +175,17 @@ export function ShareLinkCard({ quotation, canUpdate }: ShareLinkCardProps) {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <span className="text-[length:var(--fs-sm)] text-text-secondary">Thời hạn</span>
             {expirySelect}
-            <Button
-              type="button"
-              disabled={createMutation.isPending}
-              onClick={() => createMutation.mutate()}
-              className="cursor-pointer gap-1.5"
-            >
-              {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-              Tạo link
-            </Button>
+            <AppTooltip content={disabledReason}>
+              <Button
+                type="button"
+                disabled={createMutation.isPending || !!disabledReason}
+                onClick={() => createMutation.mutate()}
+                className="cursor-pointer gap-1.5"
+              >
+                {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                Tạo link
+              </Button>
+            </AppTooltip>
           </div>
         )}
 

@@ -17,16 +17,10 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { generateInitials } from "@/utils/helpers";
+import { getRoleLabel } from "@/constants/role";
 import { cn } from "@/lib/utils";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-
-const ROLE_LABEL: Record<string, string> = {
-  admin:      "Admin",
-  manager:    "Quản lý",
-  accountant: "Kế toán",
-  staff:      "Nhân viên",
-};
 
 const ROLE_COLOR: Record<string, string> = {
   admin:      "bg-purple-100 text-purple-700 hover:bg-purple-100",
@@ -258,7 +252,7 @@ export default function ProfilePage() {
                       ROLE_COLOR[r] ?? "bg-gray-100 text-gray-700"
                     )}
                   >
-                    {ROLE_LABEL[r] ?? r}
+                    {getRoleLabel(r)}
                   </Badge>
                 ))}
               </div>

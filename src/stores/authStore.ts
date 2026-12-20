@@ -1,13 +1,17 @@
 import { create } from "zustand";
 
 interface User {
-  id: number;
+  id: string;
   fullName: string;
   phone: string;
   email?: string | null;
   avatarUrl?: string | null;
   roles: string[];
   permissions: string[];
+  /** Số ngày của từng quyền bị giới hạn (docs-05122026 §3). Quyền không có key = không giới hạn */
+  dataScopes?: Record<string, number>;
+  /** Key field bị ẩn (`bảng.cột`, docs-10122026-hidden-fields-remap). Có hiệu lực ngay, không chờ làm mới token */
+  hiddenFields?: string[];
 }
 
 interface AuthState {

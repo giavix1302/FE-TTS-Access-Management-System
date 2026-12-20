@@ -14,6 +14,9 @@ import { applyApiErrors, getApiErrorMessage } from "@/utils/apiError";
 import { toast } from "sonner";
 import { usePermission } from "@/hooks/usePermission";
 import { isValidPhone, PHONE_INPUT_PATTERN, PHONE_VALIDATION_MESSAGE } from "@/utils/phone";
+import { omitUntouchedEmpty } from "@/utils/hiddenFields";
+import { HiddenFieldsBanner } from "@/components/shared/HiddenFieldNote";
+import { CONTACT_HIDDEN_FIELD_MAP, HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 
 const valueOrDash = (value?: string) => value?.trim() || "—";
 const fieldClass = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/20";
@@ -22,21 +25,25 @@ export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
   const canUpdate = hasPermission("contacts.update");
+  // SĐT / email bị che theo vai trò: hiện ****** (BE trả null). Form sửa vẫn hiện đủ ô (docs-10122026-hidden-fields-remap)
+  const hidePhone = isFieldHidden(HIDDEN_FIELDS.contacts.phone);
+  const hideEmail = isFieldHidden(HIDDEN_FIELDS.contacts.email);
   const canDelete = hasPermission("contacts.delete");
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editErrors, setEditErrors] = useState<Record<string, string>>({});
-  const contactId = Number(id);
+  const contactId = id ?? "";
   const { data, isLoading } = useQuery({
     queryKey: QUERY_KEYS.contacts.detail(contactId),
     queryFn: () => getContactById(contactId),
-    enabled: Number.isInteger(contactId) && contactId > 0,
+    enabled: !!contactId,
   });
   const contact = data?.data;
   const updateMutation = useMutation({
-    mutationFn: (body: { fullName: string; phone: string; email: string }) => updateContact(contactId, body),
+    mutationFn: (body: { fullName: string; phone?: string; email?: string }) =>
+      updateContact(contactId, body),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contacts.detail(contactId) }); queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contacts.all }); toast.success("Đã cập nhật người liên hệ"); setEditErrors({}); setEditing(false); },
     onError: (error: unknown) => {
       const nextErrors: Record<string, string> = {};
@@ -73,8 +80,8 @@ export default function ContactDetailPage() {
         <section className="rounded-lg border border-border bg-bg-card p-[var(--sp-card)] lg:p-5">
           <h2 className="mb-3 border-b border-border pb-3 text-[length:var(--fs-nav)] font-semibold text-text-primary">Thông tin liên hệ</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><p className="text-[length:var(--fs-sm)] text-text-secondary">Điện thoại</p><p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-base)] font-medium text-text-primary"><Phone className="h-4 w-4 text-text-secondary" />{valueOrDash(contact.phone)}</p></div>
-            <div><p className="text-[length:var(--fs-sm)] text-text-secondary">Email</p><p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-base)] font-medium text-text-primary"><Mail className="h-4 w-4 text-text-secondary" />{valueOrDash(contact.email)}</p></div>
+            <div><p className="text-[length:var(--fs-sm)] text-text-secondary">Điện thoại</p><p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-base)] font-medium text-text-primary"><Phone className="h-4 w-4 text-text-secondary" />{hidePhone ? HIDDEN_VALUE_MASK : valueOrDash(contact.phone)}</p></div>
+            <div><p className="text-[length:var(--fs-sm)] text-text-secondary">Email</p><p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-base)] font-medium text-text-primary"><Mail className="h-4 w-4 text-text-secondary" />{hideEmail ? HIDDEN_VALUE_MASK : valueOrDash(contact.email)}</p></div>
           </div>
         </section>
         <section className="rounded-lg border border-border bg-bg-card p-[var(--sp-card)] lg:p-5">
@@ -92,10 +99,17 @@ export default function ContactDetailPage() {
   );
 }
 
-function ContactEditDialog({ open, onOpenChange, contact, loading, errors, onSubmit }: { open: boolean; onOpenChange: (value: boolean) => void; contact: { fullName: string; phone?: string; email?: string }; loading: boolean; errors: Record<string, string>; onSubmit: (body: { fullName: string; phone: string; email: string }) => void }) {
+function ContactEditDialog({ open, onOpenChange, contact, loading, errors, onSubmit }: { open: boolean; onOpenChange: (value: boolean) => void; contact: { fullName: string; phone?: string; email?: string }; loading: boolean; errors: Record<string, string>; onSubmit: (body: { fullName: string; phone?: string; email?: string }) => void }) {
   const [fullName, setFullName] = useState(contact.fullName);
   const [phone, setPhone] = useState(contact.phone ?? "");
   const [email, setEmail] = useState(contact.email ?? "");
+  // Chụp lúc mở form (dialog mount lại theo key) — ô trống từ đầu thì không gửi
+  const [initial] = useState(() => ({ fullName: contact.fullName, phone: contact.phone ?? "", email: contact.email ?? "" }));
+  const { isFieldHidden } = usePermission();
+  const hidePhone = isFieldHidden(HIDDEN_FIELDS.contacts.phone);
+  const hideEmail = isFieldHidden(HIDDEN_FIELDS.contacts.email);
   const phoneValid = isValidPhone(phone, false);
-  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Chỉnh sửa người liên hệ</DialogTitle></DialogHeader><div className="space-y-3"><div><Label>Họ và tên</Label><input value={fullName} onChange={(event) => setFullName(event.target.value)} className={`${fieldClass} mt-1`} />{errors.fullName && <p className="mt-1 text-xs text-error">{errors.fullName}</p>}</div><div className="grid grid-cols-2 gap-3"><div><Label>Điện thoại</Label><input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" pattern={PHONE_INPUT_PATTERN} className={`${fieldClass} mt-1`} />{phone && !phoneValid && <p className="mt-1 text-xs text-error">{PHONE_VALIDATION_MESSAGE}</p>}{errors.phone && <p className="mt-1 text-xs text-error">{errors.phone}</p>}</div><div><Label>Email</Label><input value={email} onChange={(event) => setEmail(event.target.value)} className={`${fieldClass} mt-1`} />{errors.email && <p className="mt-1 text-xs text-error">{errors.email}</p>}</div></div><p className="text-xs text-text-secondary">Cần có ít nhất số điện thoại hoặc email.</p></div><DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Hủy</Button><Button disabled={loading || !fullName.trim() || !(phone.trim() || email.trim()) || !phoneValid} onClick={() => onSubmit({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim() })} className="bg-primary text-white hover:bg-primary-dark">{loading ? "Đang lưu..." : "Lưu thay đổi"}</Button></DialogFooter></DialogContent></Dialog>;
+  // Một trong 2 ô đang bị ẩn → giá trị ẩn có thể đang có, không chặn "ít nhất SĐT hoặc email" ở FE (BE tự kiểm tra)
+  const hasReach = hidePhone || hideEmail || !!(phone.trim() || email.trim());
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Chỉnh sửa người liên hệ</DialogTitle></DialogHeader><div className="space-y-3"><HiddenFieldsBanner fields={Object.values(CONTACT_HIDDEN_FIELD_MAP)} /><div><Label>Họ và tên</Label><input value={fullName} onChange={(event) => setFullName(event.target.value)} className={`${fieldClass} mt-1`} />{errors.fullName && <p className="mt-1 text-xs text-error">{errors.fullName}</p>}</div><div className="grid grid-cols-2 gap-3"><div><Label>Điện thoại</Label><input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" pattern={PHONE_INPUT_PATTERN} className={`${fieldClass} mt-1`} />{phone && !phoneValid && <p className="mt-1 text-xs text-error">{PHONE_VALIDATION_MESSAGE}</p>}{errors.phone && <p className="mt-1 text-xs text-error">{errors.phone}</p>}</div><div><Label>Email</Label><input value={email} onChange={(event) => setEmail(event.target.value)} className={`${fieldClass} mt-1`} />{errors.email && <p className="mt-1 text-xs text-error">{errors.email}</p>}</div></div>{!hidePhone && !hideEmail && <p className="text-xs text-text-secondary">Cần có ít nhất số điện thoại hoặc email.</p>}</div><DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Hủy</Button><Button disabled={loading || !fullName.trim() || !hasReach || !phoneValid} onClick={() => onSubmit(omitUntouchedEmpty({ fullName: fullName.trim(), phone: phone.trim(), email: email.trim() }, initial))} className="bg-primary text-white hover:bg-primary-dark">{loading ? "Đang lưu..." : "Lưu thay đổi"}</Button></DialogFooter></DialogContent></Dialog>;
 }

@@ -24,7 +24,10 @@ import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { AcceptanceSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatMoney, formatDateTime } from '@/utils/format'
+import { usePermission } from '@/hooks/usePermission'
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from '@/constants/hiddenFields'
+import { HiddenFieldsBanner } from '@/components/shared/HiddenFieldNote'
 import type { AcceptanceRecord, AcceptanceAutofillFields } from '@/types/contract.types'
 
 // ─── AcceptanceFileCard ───────────────────────────────────────────────────────
@@ -35,7 +38,7 @@ function AcceptanceFileCard({
   canEdit,
 }: {
   record: AcceptanceRecord
-  contractId: number
+  contractId: string
   canEdit: boolean
 }) {
   const [pendingFile, setPendingFile] = useState<File | null>(null)
@@ -67,16 +70,18 @@ function AcceptanceFileCard({
 // Ngày trừ chuyển từ HĐ sang BBNT; không còn ngày lập / ngày thực tế
 const acceptanceSchema = z.object({
   recordNumber: z.string({ error: 'Bắt buộc nhập số biên bản' }).trim().min(1, 'Bắt buộc nhập số biên bản'),
-  subtotal: z.number({ error: 'Bắt buộc nhập tiền trước thuế' }).min(0),
+  // Tiền trước thuế / VAT / tổng: bắt buộc khi thêm — kiểm ở onSubmit. Sửa mà số tiền đang bị ẩn theo vai trò thì GET không
+  // trả giá trị → ô trống, để trống = giữ nguyên (không gửi)
+  subtotal: z.number({ error: 'Bắt buộc nhập tiền trước thuế' }).min(0).optional(),
   vatRatePercent: z.number({ error: 'Bắt buộc nhập % VAT' }).min(0).max(100),
-  taxAmount: z.number({ error: 'Bắt buộc nhập tiền VAT' }).min(0),
-  totalAmount: z.number({ error: 'Bắt buộc nhập tổng tiền' }).min(0),
+  taxAmount: z.number({ error: 'Bắt buộc nhập tiền VAT' }).min(0).optional(),
+  totalAmount: z.number({ error: 'Bắt buộc nhập tổng tiền' }).min(0).optional(),
   depositAmount: z.number().min(0, 'Phải >= 0').optional(),
   excludedDays: z.number().int('Phải là số nguyên').min(0, 'Phải >= 0').optional(),
   excludedReason: z.string().trim().max(500, 'Tối đa 500 ký tự').optional(),
 })
   .refine(
-    (d) => Math.abs(d.subtotal + d.taxAmount - d.totalAmount) <= 1000,
+    (d) => d.subtotal == null || d.taxAmount == null || d.totalAmount == null || Math.abs(d.subtotal + d.taxAmount - d.totalAmount) <= 1000,
     { message: 'Subtotal + VAT lệch quá 1.000₫ so với tổng tiền', path: ['totalAmount'] }
   )
 
@@ -90,22 +95,28 @@ function AcceptanceDialog({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  contractId: number
+  contractId: string
   editItem?: AcceptanceRecord
 }) {
   const queryClient = useQueryClient()
   const isEdit = !!editItem
+  const { isFieldHidden, hasPermission } = usePermission()
+  const AF = HIDDEN_FIELDS.acceptanceRecords
+  // Sửa mà số tiền (trước thuế / VAT / tổng) đang bị ẩn: ô trống được phép, không gửi → BE giữ nguyên
+  const amountsHidden = isEdit && isFieldHidden(AF.totals)
   const [docFile, setDocFile] = useState<File | null>(null)
-  const [uploadedDoc, setUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null)
+  const [uploadedDoc, setUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null)
   const [uploading, setUploading] = useState(false)
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0)
   const [extracting, setExtracting] = useState(false)
 
+  // GET /company-settings cần company.view — thiếu quyền thì không gọi (BE 403), VAT mặc định rơi về 8%
   const { data: companySettingsRes } = useQuery({
     queryKey: ['company-settings'],
     queryFn: getCompanySettings,
     staleTime: 5 * 60 * 1000,
+    enabled: hasPermission('company.view'),
   })
   const defaultVatRate: number = companySettingsRes?.data?.[0]?.vatRate ?? 8
 
@@ -113,19 +124,20 @@ function AcceptanceDialog({
     if (!editItem) return { vatRatePercent: defaultVatRate, excludedReason: '' }
     return {
       recordNumber: editItem.recordNumber,
-      depositAmount: editItem.depositAmount,
+      depositAmount: editItem.depositAmount ?? undefined,
       excludedDays: editItem.excludedDays,
       excludedReason: editItem.excludedReason ?? '',
-      subtotal: editItem.subtotal,
-      vatRatePercent: editItem.subtotal > 0
-        ? Math.round((editItem.taxAmount / editItem.subtotal) * 100 * 100) / 100
+      // Field bị che trả null → ô để trống (undefined), không điền 0
+      subtotal: editItem.subtotal ?? undefined,
+      vatRatePercent: (editItem.subtotal ?? 0) > 0 && editItem.taxAmount != null
+        ? Math.round((editItem.taxAmount / editItem.subtotal!) * 100 * 100) / 100
         : defaultVatRate,
-      taxAmount: editItem.taxAmount,
-      totalAmount: editItem.totalAmount,
+      taxAmount: editItem.taxAmount ?? undefined,
+      totalAmount: editItem.totalAmount ?? undefined,
     }
   }
 
-  const { register, handleSubmit, control, watch, setValue, setError, reset, formState: { errors } } = useForm<AcceptanceForm>({
+  const { register, handleSubmit, control, watch, setValue, getValues, setError, reset, formState: { errors } } = useForm<AcceptanceForm>({
     resolver: zodResolver(acceptanceSchema),
     defaultValues: buildDefaultValues(),
   })
@@ -137,15 +149,15 @@ function AcceptanceDialog({
   }, [open, editItem])
 
   const subtotal = watch('subtotal')
-  const vatRatePercent = watch('vatRatePercent')
   const taxAmount = watch('taxAmount')
 
-  // Subtotal hoặc % thuế đổi → tự tính lại tiền thuế (user vẫn sửa tay được ô Tiền thuế nếu cần làm tròn)
-  useEffect(() => {
-    if (subtotal === undefined || vatRatePercent === undefined) return
-    const computed = Math.round(subtotal * vatRatePercent) / 100
-    setValue('taxAmount', computed, { shouldValidate: true })
-  }, [subtotal, vatRatePercent, setValue])
+  // Tính lại tiền thuế khi trước thuế / % thuế ĐỔI do người dùng (vẫn sửa tay được ô Tiền thuế để làm tròn). Không dùng effect
+  // theo giá trị: mở form sửa hoặc AI điền sẽ bị tính đè từ % đã làm tròn 2 số lẻ, mất số thuế đã lưu / đọc từ file
+  function recalcTax() {
+    const { subtotal, vatRatePercent } = getValues()
+    if (subtotal === undefined || vatRatePercent === undefined || Number.isNaN(vatRatePercent)) return
+    setValue('taxAmount', Math.round(subtotal * vatRatePercent) / 100, { shouldValidate: true })
+  }
 
   // Subtotal hoặc tiền thuế đổi → tự tính lại tổng tiền (luôn auto, không cho sửa tay)
   useEffect(() => {
@@ -157,6 +169,7 @@ function AcceptanceDialog({
   useEffect(() => {
     if (!isEdit && companySettingsRes?.data?.[0]?.vatRate !== undefined) {
       setValue('vatRatePercent', companySettingsRes.data[0].vatRate)
+      recalcTax()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companySettingsRes])
@@ -204,14 +217,21 @@ function AcceptanceDialog({
       // Ô trống → 0. excludedReason: tạo không gửi khi trống; sửa gửi "" để xóa
       const payload = {
         ...rest,
-        depositAmount: rest.depositAmount ?? 0,
+        // Sửa mà tiền cọc trống từ lúc mở (bị ẩn / chưa có) → không gửi, đừng ghi đè bằng 0
+        depositAmount: rest.depositAmount ?? (isEdit && editItem!.depositAmount == null ? undefined : 0),
         excludedDays: rest.excludedDays ?? 0,
         excludedReason: isEdit ? (rest.excludedReason ?? '') : rest.excludedReason || undefined,
         documentId,
       }
       return isEdit
         ? updateAcceptanceRecord(contractId, editItem!.id, payload)
-        : createAcceptanceRecord(contractId, payload)
+        : createAcceptanceRecord(contractId, {
+            ...payload,
+            // onSubmit đã chặn thiếu số tiền khi thêm
+            subtotal: payload.subtotal!,
+            taxAmount: payload.taxAmount!,
+            totalAmount: payload.totalAmount!,
+          })
     },
     onSuccess: () => {
       // contracts.all là prefix của detail/acceptance-records/summary
@@ -244,7 +264,16 @@ function AcceptanceDialog({
     >
       <form
         id="acceptance-form"
-        onSubmit={handleSubmit((d) => mutation.mutate(d))}
+        onSubmit={handleSubmit((d) => {
+          // Để trống cả trước thuế lẫn VAT chỉ hợp lệ khi sửa mà số tiền đang bị ẩn (giữ nguyên số tiền cũ)
+          const keepAmounts = amountsHidden && d.subtotal == null && d.taxAmount == null
+          if (!keepAmounts) {
+            if (d.subtotal == null) return setError('subtotal', { message: 'Bắt buộc nhập tiền trước thuế' })
+            if (d.taxAmount == null) return setError('taxAmount', { message: 'Bắt buộc nhập tiền VAT' })
+          }
+          // Giữ tiền cũ: ô Tổng (bị khóa) có thể còn số tính dở → không gửi riêng nó
+          mutation.mutate(keepAmounts ? { ...d, subtotal: undefined, taxAmount: undefined, totalAmount: undefined } : d)
+        })}
         // Desktop bỏ padding trái để thẳng hàng với tiêu đề dialog; mobile giữ px-5
         className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
@@ -265,8 +294,12 @@ function AcceptanceDialog({
             if (fields.subtotal && fields.taxAmount !== undefined) {
               setValue('vatRatePercent', Math.round((fields.taxAmount / fields.subtotal) * 10000) / 100)
             }
+            // File không có tiền thuế → tính từ %
+            if (fields.subtotal !== undefined && fields.taxAmount === undefined) recalcTax()
           }}
         />
+
+        {isEdit && <HiddenFieldsBanner fields={Object.values(AF)} />}
 
         <div className="space-y-1">
           <Label>Số biên bản <span className="text-error">*</span></Label>
@@ -276,7 +309,7 @@ function AcceptanceDialog({
 
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
-            <Label>Tổng trước thuế <span className="text-error">*</span></Label>
+            <Label>Tổng trước thuế {!amountsHidden && <span className="text-error">*</span>}</Label>
             <Controller
               control={control}
               name="subtotal"
@@ -293,7 +326,7 @@ function AcceptanceDialog({
               min={0}
               max={100}
               step="any"
-              {...register('vatRatePercent', { valueAsNumber: true })}
+              {...register('vatRatePercent', { valueAsNumber: true, onChange: recalcTax })}
             />
             {errors.vatRatePercent && <p className="text-xs text-error">{errors.vatRatePercent.message}</p>}
           </div>
@@ -301,7 +334,7 @@ function AcceptanceDialog({
 
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
-            <Label>Tiền thuế <span className="text-error">*</span></Label>
+            <Label>Tiền thuế {!amountsHidden && <span className="text-error">*</span>}</Label>
             <Controller
               control={control}
               name="taxAmount"
@@ -376,15 +409,18 @@ function AcceptanceDialog({
 
 // ─── AcceptanceTab ────────────────────────────────────────────────────────────
 interface AcceptanceTabProps {
-  contractId: number
+  contractId: string
   canEdit: boolean
 }
 
 export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
   const queryClient = useQueryClient()
+  // Số tiền bị ẩn theo vai trò: BE trả null → hiện ******, không hiện 0 ₫
+  const { isFieldHidden } = usePermission()
+  const AF = HIDDEN_FIELDS.acceptanceRecords
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<AcceptanceRecord | undefined>()
-  const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'acceptance-records'],
@@ -393,7 +429,7 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
   const records: AcceptanceRecord[] = data?.data ?? []
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteAcceptanceRecord(contractId, id),
+    mutationFn: (id: string) => deleteAcceptanceRecord(contractId, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
       toast.success('Đã xóa biên bản')
@@ -459,19 +495,19 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
                   <dl className="grid grid-cols-3 gap-3">
                     <div className="min-w-0">
                       <dt className="text-xs text-text-secondary">Trước thuế</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{formatCurrency(item.subtotal)}</dd>
+                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs text-text-secondary">Thuế VAT</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{formatCurrency(item.taxAmount)}</dd>
+                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs text-text-secondary">Tổng tiền</dt>
-                      <dd className="mt-0.5 text-sm font-semibold text-primary">{formatCurrency(item.totalAmount)}</dd>
+                      <dd className="mt-0.5 text-sm font-semibold text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs text-text-secondary">Đã cọc</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{formatCurrency(item.depositAmount)}</dd>
+                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.depositAmount) ? HIDDEN_VALUE_MASK : formatMoney(item.depositAmount)}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs text-text-secondary">Số ngày trừ</dt>

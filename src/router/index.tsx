@@ -1,6 +1,7 @@
 import { createBrowserRouter } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import ProtectedRoute from "@/router/ProtectedRoute";
+import { RemountOnId } from "@/router/RemountOnId";
 
 // Pages
 import LoginPage from "@/pages/auth/LoginPage";
@@ -16,6 +17,7 @@ import ContactListPage from "@/pages/contacts/ContactListPage";
 import ContactDetailPage from "@/pages/contacts/ContactDetailPage";
 import UserListPage from "@/pages/users/UserListPage";
 import NotificationsPage from "@/pages/notifications/NotificationsPage";
+import NotificationSettingsPage from "@/pages/notification-settings/NotificationSettingsPage";
 import CompanySettingsPage from "@/pages/settings/CompanySettingsPage";
 import ServiceCatalogPage from "@/pages/service-catalog/ServiceCatalogPage";
 import RolesPermissionsPage from "@/pages/roles/RolesPermissionsPage";
@@ -50,17 +52,18 @@ export const router = createBrowserRouter([
       { index: true, element: <DashboardPage /> },
       { path: "vehicles", element: <VehicleListPage /> },
       { path: "vehicles/qr/:code", element: <VehicleQrPage /> },
-      { path: "vehicles/:id", element: <VehicleDetailPage /> },
+      { path: "vehicles/:id", element: <RemountOnId><VehicleDetailPage /></RemountOnId> },
       { path: "quotations", element: <QuotationListPage /> },
       { path: "quotations/:id", element: <QuotationDetailPage /> },
       { path: "contracts", element: <ContractListPage /> },
-      { path: "contracts/:id", element: <ContractDetailPage /> },
+      { path: "contracts/:id", element: <RemountOnId><ContractDetailPage /></RemountOnId> },
       { path: "customers", element: <CustomerListPage /> },
       { path: "customers/:id", element: <CustomerDetailPage /> },
       { path: "contacts", element: <ContactListPage /> },
       { path: "contacts/:id", element: <ContactDetailPage /> },
       { path: "users", element: <UserListPage /> },
       { path: "notifications", element: <NotificationsPage /> },
+      { path: "notification-settings", element: <NotificationSettingsPage /> },
       { path: "settings", element: <CompanySettingsPage /> },
       { path: "service-catalog", element: <ServiceCatalogPage /> },
       { path: "quotation-templates", element: <QuotationTemplatesPage /> },

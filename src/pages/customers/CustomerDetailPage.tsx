@@ -37,6 +37,7 @@ import {
   type UpdateBusinessCustomerBody,
 } from "@/api/customers.api";
 import { Button } from "@/components/ui/button";
+import { CountBadge } from "@/components/shared/CountBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
@@ -65,7 +66,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useDebounce } from "@/hooks/useDebounce";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { normalizeTaxCode, TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
-import { formatDate, formatDateTime, formatCurrency } from "@/utils/format";
+import { formatDate, formatDateTime, formatMoney } from "@/utils/format";
 import {
   applyApiErrors,
   getApiError,
@@ -86,13 +87,23 @@ import type {
   ContactListItem,
 } from "@/types/customer.types";
 import { isValidPhone, PHONE_INPUT_PATTERN, PHONE_VALIDATION_MESSAGE } from "@/utils/phone";
+import { isFieldHiddenNow, omitUntouchedEmpty } from "@/utils/hiddenFields";
+import { HiddenFieldsBanner } from "@/components/shared/HiddenFieldNote";
+import {
+  CONTACT_HIDDEN_FIELD_MAP,
+  CUSTOMER_HIDDEN_FIELD_MAP,
+  HIDDEN_FIELDS,
+  type HiddenFieldKey,
+  HIDDEN_VALUE_MASK,
+} from "@/constants/hiddenFields";
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
+// SĐT / CCCD bắt buộc — trừ khi đang bị ẩn theo vai trò và ô để trống (GET không trả giá trị nên không điền sẵn được → để trống = giữ nguyên)
 const individualEditSchema = z.object({
   fullName: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên").max(200),
-  phone: z.string({ error: "Bắt buộc nhập số điện thoại" }).refine((value) => isValidPhone(value, true), PHONE_VALIDATION_MESSAGE),
+  phone: z.string().optional(),
   email: z.string().email("Không hợp lệ").max(200).or(z.literal("")).optional(),
-  nationalId: z.string({ error: "Bắt buộc nhập số CCCD" }).regex(/^\d{12}$/, "Phải là 12 số"),
+  nationalId: z.string().optional(),
   nationalIdIssueDate: z.string().max(20).optional(),
   nationalIdIssuePlace: z.string().max(300).optional(),
   dateOfBirth: z.string().max(20).optional(),
@@ -100,6 +111,21 @@ const individualEditSchema = z.object({
   nationality: z.string().max(100).optional(),
   hometown: z.string().max(300).optional(),
   permanentAddress: z.string().max(500).optional(),
+}).superRefine((v, ctx) => {
+  if (!v.phone) {
+    if (!isFieldHiddenNow(HIDDEN_FIELDS.customers.phone)) {
+      ctx.addIssue({ code: "custom", path: ["phone"], message: "Bắt buộc nhập số điện thoại" });
+    }
+  } else if (!isValidPhone(v.phone, true)) {
+    ctx.addIssue({ code: "custom", path: ["phone"], message: PHONE_VALIDATION_MESSAGE });
+  }
+  if (!v.nationalId) {
+    if (!isFieldHiddenNow(HIDDEN_FIELDS.customers.nationalId)) {
+      ctx.addIssue({ code: "custom", path: ["nationalId"], message: "Bắt buộc nhập số CCCD" });
+    }
+  } else if (!/^\d{12}$/.test(v.nationalId)) {
+    ctx.addIssue({ code: "custom", path: ["nationalId"], message: "Phải là 12 số" });
+  }
 });
 
 const businessEditSchema = z.object({
@@ -111,30 +137,38 @@ const businessEditSchema = z.object({
     .regex(/^[A-Z0-9]+$/, "Chỉ chữ in hoa A–Z và số 0–9"),
   // Định dạng chỉ kiểm tra khi MST bị đổi (ở submit): KH cũ có thể đang lưu 13 số liền — BE từ chối dạng này
   // mỗi khi `taxCode` có trong body, nên không đổi MST thì không gửi
-  taxCode: z.string({ error: "Bắt buộc nhập mã số thuế" }).trim().min(1, "Bắt buộc nhập mã số thuế"),
+  taxCode: z.string().trim().optional(),
   taxAddress: z.string().max(500).optional(),
   officeAddress: z.string().max(500).optional(),
   representative: z.string().max(200).optional(),
   representativeTitle: z.string().max(100).optional(),
   phone: z.string().refine((value) => isValidPhone(value, false), PHONE_VALIDATION_MESSAGE).optional(),
   email: z.string().email("Không hợp lệ").max(200).or(z.literal("")).optional(),
+}).superRefine((v, ctx) => {
+  if (!v.taxCode) {
+    ctx.addIssue({ code: "custom", path: ["taxCode"], message: "Bắt buộc nhập mã số thuế" });
+  }
 });
 
-const contactSchema = z
+const makeContactSchema = (isEdit: boolean) => z
   .object({
     fullName: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên").max(200, "Tối đa 200 ký tự"),
     phone: z.string().refine((value) => isValidPhone(value, false), PHONE_VALIDATION_MESSAGE),
     email: z.string().email("Email không hợp lệ").max(200).or(z.literal("")),
     title: z.string().max(100, "Tối đa 100 ký tự"),
   })
-  .refine((data) => Boolean(data.phone.trim() || data.email.trim()), {
-    message: "Cần ít nhất số điện thoại hoặc email",
-    path: ["phone"],
-  });
+  // SỬA mà SĐT hoặc email bị ẩn theo vai trò → không kiểm tra "ít nhất một" ở FE (giá trị ẩn có thể đang có), BE tự kiểm tra.
+  // Thêm mới thì luôn kiểm tra
+  .refine(
+    (data) =>
+      (isEdit && (isFieldHiddenNow(HIDDEN_FIELDS.contacts.phone) || isFieldHiddenNow(HIDDEN_FIELDS.contacts.email))) ||
+      Boolean(data.phone.trim() || data.email.trim()),
+    { message: "Cần ít nhất số điện thoại hoặc email", path: ["phone"] },
+  );
 
 type IndividualEditForm = z.infer<typeof individualEditSchema>;
 type BusinessEditForm = z.infer<typeof businessEditSchema>;
-type ContactForm = z.infer<typeof contactSchema>;
+type ContactForm = z.infer<ReturnType<typeof makeContactSchema>>;
 
 const GENDER_LABELS: Record<string, string> = {
   male: "Nam",
@@ -160,12 +194,15 @@ const formatCustomerDate = (value?: string) =>
   /^\d{2}\/\d{2}\/\d{4}$/.test(value ?? "") ? value! : formatDate(value);
 
 // ─── InfoRow helper ───────────────────────────────────────────────────────────
-function InfoRow({ label, value }: { label: string; value?: string | null }) {
+// `field`: key ẩn field — bị ẩn theo vai trò thì hiện "******" (BE trả null, không hiện "—" như chưa nhập)
+function InfoRow({ label, value, field }: { label: string; value?: string | null; field?: HiddenFieldKey }) {
+  const { isFieldHidden } = usePermission();
+  const masked = !!field && isFieldHidden(field);
   return (
     <div>
       <p className="text-[length:var(--fs-sm)] text-text-secondary">{label}</p>
       <p className="mt-0.5 text-[length:var(--fs-base)] font-medium text-text-primary">
-        {value || "—"}
+        {masked ? HIDDEN_VALUE_MASK : value || "—"}
       </p>
     </div>
   );
@@ -183,6 +220,21 @@ function IndividualEditDialog({
 }) {
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 640px)");
+  // Chụp lúc mở form — `customer` có thể được tải lại trong khi form đang mở
+  const [initial] = useState<IndividualEditForm>(() => ({
+    fullName: customer.fullName,
+    phone: customer.phone ?? "",
+    email: customer.email ?? "",
+    nationalId: customer.nationalId ?? "",
+    nationalIdIssueDate: customer.nationalIdIssueDate ?? "",
+    nationalIdIssuePlace: customer.nationalIdIssuePlace ?? "",
+    dateOfBirth: customer.dateOfBirth ?? "",
+    gender: customer.gender ?? "",
+    // Quốc tịch đã xóa thì BE bỏ key → để trống, không tự điền lại "Việt Nam" rồi lưu ngược lên
+    nationality: customer.nationality ?? "",
+    hometown: customer.hometown ?? "",
+    permanentAddress: customer.permanentAddress ?? "",
+  }));
   const {
     register,
     handleSubmit,
@@ -192,25 +244,13 @@ function IndividualEditDialog({
     formState: { errors },
   } = useForm<IndividualEditForm>({
     resolver: zodResolver(individualEditSchema),
-    defaultValues: {
-      fullName: customer.fullName,
-      phone: customer.phone,
-      email: customer.email ?? "",
-      nationalId: customer.nationalId,
-      nationalIdIssueDate: customer.nationalIdIssueDate ?? "",
-      nationalIdIssuePlace: customer.nationalIdIssuePlace ?? "",
-      dateOfBirth: customer.dateOfBirth ?? "",
-      gender: customer.gender ?? "",
-      // Quốc tịch đã xóa thì BE bỏ key → để trống, không tự điền lại "Việt Nam" rồi lưu ngược lên
-      nationality: customer.nationality ?? "",
-      hometown: customer.hometown ?? "",
-      permanentAddress: customer.permanentAddress ?? "",
-    },
+    defaultValues: initial,
   });
 
   const mutation = useMutation({
     // PUT sửa từng phần: chuỗi tùy chọn gửi "" = xóa (kể cả gender — chọn "--" để bỏ giới tính)
-    mutationFn: (body: IndividualEditForm) => updateIndividualCustomer(customer.id, body),
+    // Ô trống từ lúc mở (kể cả field bị ẩn): bỏ khỏi body → BE giữ nguyên
+    mutationFn: (body: IndividualEditForm) => updateIndividualCustomer(customer.id, omitUntouchedEmpty(body, initial)),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.customers.detail(customer.id),
@@ -235,6 +275,7 @@ function IndividualEditDialog({
       onSubmit={handleSubmit((d) => mutation.mutate(d))}
       className="space-y-3"
     >
+      <HiddenFieldsBanner fields={Object.values(CUSTOMER_HIDDEN_FIELD_MAP)} />
       <div>
         <Label className="text-xs font-medium text-text-secondary">
           Họ và tên <span className="text-error">*</span>
@@ -431,6 +472,18 @@ function BusinessEditDialog({
 }) {
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery("(min-width: 640px)");
+  // Chụp lúc mở form — `customer` có thể được tải lại trong khi form đang mở
+  const [initial] = useState<BusinessEditForm>(() => ({
+    internationalName: customer.internationalName,
+    shortName: customer.shortName,
+    taxCode: customer.taxCode,
+    taxAddress: customer.taxAddress ?? "",
+    officeAddress: customer.officeAddress ?? "",
+    representative: customer.representative ?? "",
+    representativeTitle: customer.representativeTitle ?? "",
+    phone: customer.phone ?? "",
+    email: customer.email ?? "",
+  }));
   const {
     register,
     handleSubmit,
@@ -440,22 +493,12 @@ function BusinessEditDialog({
     formState: { errors },
   } = useForm<BusinessEditForm>({
     resolver: zodResolver(businessEditSchema),
-    defaultValues: {
-      internationalName: customer.internationalName,
-      shortName: customer.shortName,
-      taxCode: customer.taxCode,
-      taxAddress: customer.taxAddress ?? "",
-      officeAddress: customer.officeAddress ?? "",
-      representative: customer.representative ?? "",
-      representativeTitle: customer.representativeTitle ?? "",
-      phone: customer.phone ?? "",
-      email: customer.email ?? "",
-    },
+    defaultValues: initial,
   });
 
   const mutation = useMutation({
     mutationFn: (body: UpdateBusinessCustomerBody) =>
-      updateBusinessCustomer(customer.id, body),
+      updateBusinessCustomer(customer.id, omitUntouchedEmpty(body, initial)),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.customers.detail(customer.id),
@@ -485,8 +528,10 @@ function BusinessEditDialog({
       id="business-edit-form"
       onSubmit={handleSubmit(({ taxCode, ...rest }) => {
         // MST không đổi → không gửi (giữ nguyên, kể cả dữ liệu cũ dạng 13 số liền). Đổi thì phải đúng định dạng mới
-        if (taxCode === (customer.taxCode ?? "")) return mutation.mutate(rest);
-        if (!TAX_CODE_PATTERN.test(taxCode)) {
+        if ((taxCode ?? "") === (customer.taxCode ?? "")) {
+          return mutation.mutate(rest);
+        }
+        if (!taxCode || !TAX_CODE_PATTERN.test(taxCode)) {
           setError("taxCode", { message: TAX_CODE_MESSAGE }, { shouldFocus: true });
           return;
         }
@@ -494,6 +539,7 @@ function BusinessEditDialog({
       })}
       className="space-y-3"
     >
+      <HiddenFieldsBanner fields={[HIDDEN_FIELDS.customers.phone, HIDDEN_FIELDS.customers.email]} />
       <div>
         <Label className="text-xs font-medium text-text-secondary">
           Tên doanh nghiệp <span className="text-error">*</span>
@@ -664,7 +710,7 @@ function ContactDialog({
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
-  customerId: number;
+  customerId: string;
   contact?: CustomerContact;
   canViewCustomers: boolean;
 }) {
@@ -676,6 +722,13 @@ function ContactDialog({
     enabled: Boolean(contact) && canViewCustomers,
   });
   const linkedCustomerCount = contactDetailResponse?.data.customers?.length ?? 0;
+  // Chụp lúc mở form — `contact` có thể được tải lại trong khi form đang mở
+  const [initial] = useState<ContactForm>(() => ({
+    fullName: contact?.fullName ?? "",
+    phone: contact?.phone ?? "",
+    email: contact?.email ?? "",
+    title: contact?.title ?? "",
+  }));
   const {
     register,
     handleSubmit,
@@ -684,15 +737,10 @@ function ContactDialog({
     getValues,
     formState: { errors },
   } = useForm<ContactForm>({
-    resolver: zodResolver(contactSchema),
-    defaultValues: {
-      fullName: contact?.fullName ?? "",
-      phone: contact?.phone ?? "",
-      email: contact?.email ?? "",
-      title: contact?.title ?? "",
-    },
+    resolver: zodResolver(makeContactSchema(!!contact)),
+    defaultValues: initial,
   });
-  const [conflictContactId, setConflictContactId] = useState<number>();
+  const [conflictContactId, setConflictContactId] = useState<string>();
 
   const mutation = useMutation({
     mutationFn: (body: ContactForm) => {
@@ -702,8 +750,13 @@ function ContactDialog({
         email: body.email.trim(),
         title: body.title.trim(),
       };
+      // Sửa: ô trống từ lúc mở (kể cả field bị ẩn) → không gửi
       return contact
-        ? updateCustomerContact(customerId, contact.id, normalized)
+        ? updateCustomerContact(
+            customerId,
+            contact.id,
+            omitUntouchedEmpty(normalized, initial),
+          )
         : createCustomerContact(customerId, {
             fullName: normalized.fullName,
             phone: normalized.phone || undefined,
@@ -765,6 +818,7 @@ function ContactDialog({
       onSubmit={handleSubmit((body) => mutation.mutate(body))}
       className="space-y-3"
     >
+      {contact && <HiddenFieldsBanner fields={Object.values(CONTACT_HIDDEN_FIELD_MAP)} />}
       <div>
         <Label className="text-xs font-medium text-text-secondary">
           Họ và tên <span className="text-error">*</span>
@@ -906,13 +960,14 @@ function LinkContactDialog({
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
-  customerId: number;
-  linkedContactIds: number[];
+  customerId: string;
+  linkedContactIds: string[];
   canLink: boolean;
   canCreate: boolean;
   onCreateNew: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { isFieldHidden } = usePermission();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ContactListItem>();
   const [title, setTitle] = useState("");
@@ -966,7 +1021,12 @@ function LinkContactDialog({
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${selected?.id === item.id ? "bg-primary text-white" : "bg-[#EEF2FF] text-[#4F46E5]"}`}><User size={15} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-text-primary">{item.fullName}</span>
-                    <span className="mt-0.5 block truncate text-xs text-text-secondary">{item.phone ?? "Chưa có SĐT"} · {item.email ?? "Chưa có email"}</span>
+                    <span className="mt-0.5 block truncate text-xs text-text-secondary">{[
+                      isFieldHidden(HIDDEN_FIELDS.contacts.phone) ? HIDDEN_VALUE_MASK : (item.phone ?? "Chưa có SĐT"),
+                      isFieldHidden(HIDDEN_FIELDS.contacts.email) ? HIDDEN_VALUE_MASK : (item.email ?? "Chưa có email"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}</span>
                   </span>
                   {selected?.id === item.id && <Check className="h-4 w-4 shrink-0 text-primary" />}
                 </button>
@@ -1007,7 +1067,9 @@ export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
+  // Tổng tiền HĐ bị ẩn theo vai trò (contracts.totals) → cột "Giá trị" hiện "******"
+  const hideContractTotal = isFieldHidden(HIDDEN_FIELDS.contracts.totals);
   const canView = hasPermission("customers.view");
   const canEdit = hasPermission("customers.update");
   const canToggle = hasPermission("customers.delete");
@@ -1016,7 +1078,7 @@ export default function CustomerDetailPage() {
   const canCreateContacts = hasPermission("contacts.create");
   const canUpdateContacts = hasPermission("contacts.update");
 
-  const customerId = Number(id);
+  const customerId = id ?? "";
 
   const [editOpen, setEditOpen] = useState(false);
   const [confirmToggle, setConfirmToggle] = useState(false);
@@ -1081,7 +1143,7 @@ export default function CustomerDetailPage() {
   });
 
   const deleteContactMutation = useMutation({
-    mutationFn: (contactId: number) =>
+    mutationFn: (contactId: string) =>
       deleteCustomerContact(customerId, contactId),
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -1108,7 +1170,7 @@ export default function CustomerDetailPage() {
   });
 
   const setPrimaryContactMutation = useMutation({
-    mutationFn: (contactId: number) =>
+    mutationFn: (contactId: string) =>
       updateCustomerContact(customerId, contactId, { isPrimary: true }),
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -1147,14 +1209,14 @@ export default function CustomerDetailPage() {
       ),
     },
     {
-      id: "totalAmount",
-      header: "Giá trị",
-      cell: ({ row }) => (
-        <span className="font-semibold text-[length:var(--fs-sm)] text-text-primary">
-          {formatCurrency(row.original.totalAmount)}
-        </span>
-      ),
-    },
+            id: "totalAmount",
+            header: "Giá trị",
+            cell: ({ row }) => (
+              <span className="font-semibold text-[length:var(--fs-sm)] text-text-primary">
+                {hideContractTotal ? HIDDEN_VALUE_MASK : formatMoney(row.original.totalAmount)}
+              </span>
+            ),
+          } satisfies ColumnDef<CustomerContractItem>,
     {
       id: "status",
       header: "Trạng thái",
@@ -1281,16 +1343,16 @@ export default function CustomerDetailPage() {
                   />
                   {activeBadge.label}
                 </span>
-                {customer.phone && (
+                {(customer.phone || isFieldHidden(HIDDEN_FIELDS.customers.phone)) && (
                   <span className="flex items-center gap-1 text-[length:var(--fs-sm)] text-text-secondary">
                     <Phone size={11} />
-                    {customer.phone}
+                    {isFieldHidden(HIDDEN_FIELDS.customers.phone) ? HIDDEN_VALUE_MASK : customer.phone}
                   </span>
                 )}
-                {customer.email && (
+                {(customer.email || isFieldHidden(HIDDEN_FIELDS.customers.email)) && (
                   <span className="flex items-center gap-1 text-[length:var(--fs-sm)] text-text-secondary">
                     <Mail size={11} />
-                    {customer.email}
+                    {isFieldHidden(HIDDEN_FIELDS.customers.email) ? HIDDEN_VALUE_MASK : customer.email}
                   </span>
                 )}
               </div>
@@ -1374,9 +1436,7 @@ export default function CustomerDetailPage() {
             >
               {tab.label}
               {tab.count !== undefined && (
-                <span className="bg-primary-light text-primary text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none">
-                  {tab.count}
-                </span>
+                <CountBadge count={tab.count} className="bg-primary-light text-primary" />
               )}
             </TabsTrigger>
           ))}
@@ -1398,6 +1458,7 @@ export default function CustomerDetailPage() {
                     value={ind.gender ? GENDER_LABELS[ind.gender] : undefined}
                   />
                   <InfoRow
+                    field={HIDDEN_FIELDS.customers.dateOfBirth}
                     label="Ngày sinh"
                     value={
                       ind.dateOfBirth
@@ -1406,8 +1467,9 @@ export default function CustomerDetailPage() {
                     }
                   />
                   <InfoRow label="Quốc tịch" value={ind.nationality} />
-                  <InfoRow label="Số CCCD" value={ind.nationalId} />
+                  <InfoRow field={HIDDEN_FIELDS.customers.nationalId} label="Số CCCD" value={ind.nationalId} />
                   <InfoRow
+                    field={HIDDEN_FIELDS.customers.nationalIdIssueDate}
                     label="Ngày cấp CCCD"
                     value={
                       ind.nationalIdIssueDate
@@ -1417,6 +1479,7 @@ export default function CustomerDetailPage() {
                   />
                   <div className="sm:col-span-2">
                     <InfoRow
+                      field={HIDDEN_FIELDS.customers.nationalIdIssuePlace}
                       label="Nơi cấp CCCD"
                       value={ind.nationalIdIssuePlace}
                     />
@@ -1448,14 +1511,15 @@ export default function CustomerDetailPage() {
                 Liên hệ & Địa chỉ
               </p>
               <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
-                <InfoRow label="Điện thoại" value={customer.phone} />
-                <InfoRow label="Email" value={customer.email} />
+                <InfoRow field={HIDDEN_FIELDS.customers.phone} label="Điện thoại" value={customer.phone} />
+                <InfoRow field={HIDDEN_FIELDS.customers.email} label="Email" value={customer.email} />
 
                 {isIndividual && ind && (
                   <>
-                    <InfoRow label="Quê quán" value={ind.hometown} />
+                    <InfoRow field={HIDDEN_FIELDS.customers.hometown} label="Quê quán" value={ind.hometown} />
                     <div className="sm:col-span-2">
                       <InfoRow
+                        field={HIDDEN_FIELDS.customers.permanentAddress}
                         label="Địa chỉ thường trú"
                         value={ind.permanentAddress}
                       />
@@ -1536,16 +1600,16 @@ export default function CustomerDetailPage() {
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[length:var(--fs-sm)] text-text-secondary">
-                          {contact.phone && (
+                          {(contact.phone || isFieldHidden(HIDDEN_FIELDS.contacts.phone)) && (
                             <span className="flex items-center gap-1">
                               <Phone size={13} />
-                              Số điện thoại: {contact.phone}
+                              Số điện thoại: {isFieldHidden(HIDDEN_FIELDS.contacts.phone) ? HIDDEN_VALUE_MASK : contact.phone}
                             </span>
                           )}
-                          {contact.email && (
+                          {(contact.email || isFieldHidden(HIDDEN_FIELDS.contacts.email)) && (
                             <span className="flex items-center gap-1">
                               <Mail size={13} />
-                              Email: {contact.email}
+                              Email: {isFieldHidden(HIDDEN_FIELDS.contacts.email) ? HIDDEN_VALUE_MASK : contact.email}
                             </span>
                           )}
                         </div>
@@ -1653,9 +1717,11 @@ export default function CustomerDetailPage() {
                         <span>
                           <DateRange from={c.startDate} to={c.endDate} />
                         </span>
-                        <span className="font-semibold text-text-primary">
-                          {formatCurrency(c.totalAmount)}
-                        </span>
+                        {(hideContractTotal || c.totalAmount != null) && (
+                          <span className="font-semibold text-text-primary">
+                            {hideContractTotal ? HIDDEN_VALUE_MASK : formatMoney(c.totalAmount)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );

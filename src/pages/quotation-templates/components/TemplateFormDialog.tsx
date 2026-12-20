@@ -154,7 +154,7 @@ export function TemplateFormDialog({
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: QuotationTemplateInput }) =>
+    mutationFn: ({ id, input }: { id: string; input: QuotationTemplateInput }) =>
       updateQuotationTemplate(id, input),
     onSuccess: () => {
       invalidate();

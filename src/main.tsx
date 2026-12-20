@@ -5,7 +5,15 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { Toaster, toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { router } from "@/router";
-import { getApiErrorMessage, getApiErrorStatus, isConcurrentUpdateError } from "@/utils/apiError";
+import {
+  getApiErrorMessage,
+  getApiErrorStatus,
+  isConcurrentUpdateError,
+  isDataScopeExceededError,
+} from "@/utils/apiError";
+import { syncCurrentUser } from "@/api/axios";
+import { useAuthStore } from "@/stores/authStore";
+import { useNotificationStore } from "@/stores/notificationStore";
 import "@/lib/zod";
 import "./index.css";
 
@@ -34,6 +42,12 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error) => {
       if (isConcurrentUpdateError(error)) queryClient.invalidateQueries();
+      // 403 DATA_SCOPE_EXCEEDED: cờ canUpdate/canManageFinance hoặc giới hạn ngày trên FE đã cũ → tải lại dữ liệu đang mở
+      // + /auth/me để nút chuyển sang mờ. Toast (message BE) do onError của từng mutation hiện
+      if (isDataScopeExceededError(error)) {
+        queryClient.invalidateQueries();
+        syncCurrentUser();
+      }
     },
   }),
   defaultOptions: {
@@ -44,6 +58,20 @@ const queryClient: QueryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+});
+
+// Danh sách field ẩn đổi (sau /auth/me) → dữ liệu đang cache được BE che theo danh sách cũ (thiếu field vừa được hiện,
+// hoặc còn field vừa bị che) → tải lại toàn bộ. Lần đầu có user (login / reload) thì cache chưa có gì để tải lại
+const hiddenKey = (fields?: string[]) => [...(fields ?? [])].sort().join(",");
+useAuthStore.subscribe((state, prev) => {
+  if (!prev.user) return;
+  // Đăng xuất / đổi tài khoản → xóa sạch cache, người sau không được thấy dữ liệu của người trước
+  if (state.user?.id !== prev.user.id) {
+    queryClient.clear();
+    useNotificationStore.getState().setUnreadCount(0);
+    return;
+  }
+  if (hiddenKey(state.user.hiddenFields) !== hiddenKey(prev.user.hiddenFields)) queryClient.invalidateQueries();
 });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, Building2, ChevronDown, FileText, MapPin, User } from "lucide-react";
 import type { AxiosError } from "axios";
 import { Button } from "@/components/ui/button";
+import { CountBadge } from "@/components/shared/CountBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,10 +42,12 @@ import {
 } from "@/api/contracts.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { getContractStatusBadge, isContractOpen } from "@/constants/contractStatus";
-import { formatCurrency, formatDateTime } from "@/utils/format";
+import { formatMoney, formatDateTime } from "@/utils/format";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { cn } from "@/lib/utils";
-import { isConcurrentUpdateError } from "@/utils/apiError";
+import { getApiErrorStatus, isConcurrentUpdateError } from "@/utils/apiError";
 import { usePermission } from "@/hooks/usePermission";
+import { useContractScope } from "@/hooks/useDataScope";
 import type {
   ContractDetail,
   ContractSummary,
@@ -84,10 +87,16 @@ function StatusChangeDropdown({
   contract,
   contractId,
   canCancel,
+  scopeReason,
+  onOutOfScope,
 }: {
   contract: ContractDetail;
-  contractId: number;
+  contractId: string;
   canCancel: boolean;
+  /** HĐ nằm ngoài phạm vi contracts.update (useContractScope) → mọi mục mờ, kể cả Mở lại */
+  scopeReason?: string;
+  /** Đóng xong HĐ ra khỏi phạm vi xem (GET chi tiết 404) */
+  onOutOfScope: () => void;
 }) {
   const queryClient = useQueryClient();
   const [confirmType, setConfirmType] = useState<
@@ -99,7 +108,21 @@ function StatusChangeDropdown({
   const mutation = useMutation({
     mutationFn: (body: { status: ContractDetail['status']; reason?: string; reopenReason?: string }) =>
       changeContractStatus(contractId, body),
-    onSuccess: () => {
+    onSuccess: async (_data, body) => {
+      if (body.status !== "active") {
+        // HĐ tạo trước khung contracts.view: vừa đóng là ra khỏi phạm vi xem, GET chi tiết trả 404
+        // (docs-05122026 §5). Kiểm tra trước khi invalidate để các tab con không đồng loạt báo "Không tìm thấy"
+        try {
+          await getContractById(contractId);
+        } catch (err) {
+          if (getApiErrorStatus(err) === 404) {
+            setConfirmType(null);
+            setReason("");
+            onOutOfScope();
+            return;
+          }
+        }
+      }
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.contracts.detail(contractId),
@@ -183,14 +206,16 @@ function StatusChangeDropdown({
   // Lý do không chuyển được sang từng trạng thái (undefined = được phép). Chưa bắt đầu chỉ được Hủy
   const open = isContractOpen(contract.status);
   const closedLabel = contract.status === "completed" ? "Hợp đồng đã hoàn thành" : "Hợp đồng đã hủy";
+  // scopeReason chỉ có ở HĐ đã đóng (HĐ mở luôn trong phạm vi) → chủ yếu khóa Mở lại
   const completeBlockedReason =
-    contract.status === "active"
+    scopeReason ??
+    (contract.status === "active"
       ? undefined
       : contract.status === "not_started"
         ? "Hợp đồng chưa bắt đầu, chỉ có thể hủy"
-        : closedLabel;
-  const cancelBlockedReason = open ? undefined : closedLabel;
-  const reopenBlockedReason = open ? "Hợp đồng đang thực hiện, không cần mở lại" : undefined;
+        : closedLabel);
+  const cancelBlockedReason = scopeReason ?? (open ? undefined : closedLabel);
+  const reopenBlockedReason = scopeReason ?? (open ? "Hợp đồng đang thực hiện, không cần mở lại" : undefined);
 
   const handleConfirm = () => {
     if (
@@ -350,8 +375,10 @@ function StatusChangeDropdown({
 export default function ContractDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const contractId = Number(id);
-  const { hasPermission } = usePermission();
+  const queryClient = useQueryClient();
+  const contractId = id ?? "";
+  const { hasPermission, isFieldHidden } = usePermission();
+  const totalHidden = isFieldHidden(HIDDEN_FIELDS.contracts.totals);
 
   const canEdit = hasPermission("contracts.update");
   const canCancel = hasPermission("contracts.delete");
@@ -364,16 +391,28 @@ export default function ContractDetailPage() {
   const { data: contractRes, isLoading } = useQuery({
     queryKey: QUERY_KEYS.contracts.detail(contractId),
     queryFn: () => getContractById(contractId),
-    enabled: !Number.isNaN(contractId),
+    enabled: !!contractId,
   });
+  const contract: ContractDetail | undefined = contractRes?.data;
+  const { updateScopeReason, financeScopeReason } = useContractScope(contract);
+  // canManageFinance = false → không gọi GET summary / BBNT / hóa đơn (BE trả 403 DATA_SCOPE_EXCEEDED).
+  // Chờ có chi tiết HĐ để đọc cờ rồi mới gọi summary
+  const financeAvailable = canFinance && !!contract && !financeScopeReason;
+
   const { data: summaryRes } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), "summary"],
     queryFn: () => getContractSummary(contractId),
-    enabled: !Number.isNaN(contractId) && canFinance,
+    enabled: !!contractId && financeAvailable,
   });
 
-  const contract: ContractDetail | undefined = contractRes?.data;
   const summary: ContractSummary | undefined = summaryRes?.data;
+
+  // Vừa đóng HĐ nằm ngoài khung contracts.view → không còn xem được, quay về danh sách
+  const handleOutOfScope = () => {
+    toast.info("Hợp đồng đã đóng và nằm ngoài phạm vi bạn được xem");
+    navigate("/contracts", { replace: true });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
+  };
 
   if (isLoading) {
     return (
@@ -465,12 +504,15 @@ export default function ContractDetailPage() {
                     <DateRange from={contract.startDate} to={contract.endDate} iconSize={14} />
                   </span>
                 </span>
-                <span>
-                  Giá trị HĐ:{" "}
-                  <span className="font-medium text-text-primary">
-                    {formatCurrency(contract.totalAmount)}
+                {/* Tổng tiền bị ẩn theo vai trò (contracts.totals) → BE trả null, hiện "******" */}
+                {(totalHidden || contract.totalAmount != null) && (
+                  <span>
+                    Giá trị HĐ:{" "}
+                    <span className="font-medium text-text-primary">
+                      {totalHidden ? HIDDEN_VALUE_MASK : formatMoney(contract.totalAmount)}
+                    </span>
                   </span>
-                </span>
+                )}
                 <span>
                   Ngày tạo:{" "}
                   <span className="font-medium text-text-primary">
@@ -490,6 +532,8 @@ export default function ContractDetailPage() {
                 contract={contract}
                 contractId={contractId}
                 canCancel={canCancel}
+                scopeReason={updateScopeReason}
+                onOutOfScope={handleOutOfScope}
               />
             </div>
           )}
@@ -497,40 +541,50 @@ export default function ContractDetailPage() {
       </div>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-6">
+      <Tabs
+        // Đang ở tab tài chính mà cờ vừa chuyển false (refetch sau DATA_SCOPE_EXCEEDED) → về tab Hợp đồng
+        value={!financeAvailable && (activeTab === "acceptance" || activeTab === "invoices") ? "contract" : activeTab}
+        onValueChange={setActiveTab}
+        className="mt-6"
+      >
         <TabsList className="border-b border-border bg-transparent w-full justify-start rounded-none p-0 h-auto gap-1 overflow-x-auto">
-          {[
-            { value: "contract", label: "Hợp đồng" },
-            {
-              value: "addendums",
-              label: "Phụ lục",
-              count: summary?.addendumCount,
-            },
-            ...(canFinance ? [{
-              value: "acceptance",
-              label: "BBNT",
-              count: summary?.acceptanceRecordCount,
-            },
-            {
-              value: "invoices",
-              label: "Hóa đơn",
-              count: summary?.invoiceCount,
-            }] : []),
-            { value: "incidents", label: "Sự cố" },
-            ...(canViewAudit ? [{ value: "history", label: "Lịch sử" }] : []),
-          ].map((tab) => (
-            <TabsTrigger
-              key={tab.value}
-              value={tab.value}
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:bg-background data-[state=active]:shadow-sm text-text-secondary px-4 py-2.5 text-[length:var(--fs-base)] font-medium gap-1.5 cursor-pointer"
-            >
-              {tab.label}
-              {tab.count !== undefined && (
-                <span className="bg-primary-light text-primary text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none">
-                  {tab.count}
-                </span>
-              )}
-            </TabsTrigger>
+          {(
+            [
+              { value: "contract", label: "Hợp đồng" },
+              {
+                value: "addendums",
+                label: "Phụ lục",
+                count: summary?.addendumCount,
+              },
+              // Thiếu quyền → ẩn tab; có quyền nhưng HĐ ngoài phạm vi contracts.finance → tab mờ + tooltip lý do
+              ...(canFinance ? [{
+                value: "acceptance",
+                label: "BBNT",
+                count: summary?.acceptanceRecordCount,
+                disabledReason: financeScopeReason,
+              },
+              {
+                value: "invoices",
+                label: "Hóa đơn",
+                count: summary?.invoiceCount,
+                disabledReason: financeScopeReason,
+              }] : []),
+              { value: "incidents", label: "Sự cố" },
+              ...(canViewAudit ? [{ value: "history", label: "Lịch sử" }] : []),
+            ] as { value: string; label: string; count?: number; disabledReason?: string }[]
+          ).map((tab) => (
+            <AppTooltip key={tab.value} content={tab.disabledReason}>
+              <TabsTrigger
+                value={tab.value}
+                disabled={!!tab.disabledReason}
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:bg-background data-[state=active]:shadow-sm text-text-secondary px-4 py-2.5 text-[length:var(--fs-base)] font-medium gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {tab.label}
+                {tab.count !== undefined && (
+                  <CountBadge count={tab.count} className="bg-primary-light text-primary" />
+                )}
+              </TabsTrigger>
+            </AppTooltip>
           ))}
         </TabsList>
 
@@ -562,13 +616,13 @@ export default function ContractDetailPage() {
             onGoToIncidents={() => setActiveTab("incidents")}
           />
         </TabsContent>
-        {canFinance && <TabsContent value="acceptance">
+        {financeAvailable && <TabsContent value="acceptance">
           <AcceptanceTab
             contractId={contractId}
             canEdit={canFinance}
           />
         </TabsContent>}
-        {canFinance && <TabsContent value="invoices">
+        {financeAvailable && <TabsContent value="invoices">
           <InvoicesTab
             contractId={contractId}
             canEdit={canFinance}
@@ -580,6 +634,7 @@ export default function ContractDetailPage() {
             contractStatus={contract.status}
             contractVehicles={contract.vehicles}
             canEdit={canEdit}
+            scopeReason={updateScopeReason}
           />
         </TabsContent>
         {canViewAudit && (

@@ -4,11 +4,12 @@ export type CustomerContractStatus = "not_started" | "active" | "completed" | "c
 
 // ─── List item (GET /customers) ───────────────────────────────────────────────
 export interface CustomerListItem {
-  id: number;
+  id: string;
   customerType: CustomerType;
   displayName: string;
   shortName?: string;
-  phone: string;
+  /** `null` khi bị ẩn theo vai trò (customers.phone) */
+  phone?: string;
   email?: string;
   isActive: boolean;
   createdAt: string;
@@ -17,19 +18,21 @@ export interface CustomerListItem {
 
 // ─── Detail — cá nhân (GET /customers/:id, customerType = "individual") ──────
 export interface IndividualCustomer {
-  id: number;
+  id: string;
   customerType: "individual";
   isActive: boolean;
   fullName: string;
   dateOfBirth?: string;
   gender?: CustomerGender;
   nationality?: string;
-  nationalId: string;
+  /** `null` khi bị ẩn theo vai trò (customers.national_id) */
+  nationalId?: string;
   nationalIdIssueDate?: string;
   nationalIdIssuePlace?: string;
   hometown?: string;
   permanentAddress?: string;
-  phone: string;
+  /** `null` khi bị ẩn theo vai trò (customers.phone) */
+  phone?: string;
   email?: string;
   address?: string;
   note?: string;
@@ -40,17 +43,18 @@ export interface IndividualCustomer {
 
 // ─── Detail — doanh nghiệp (GET /customers/:id, customerType = "business") ───
 export interface BusinessCustomer {
-  id: number;
+  id: string;
   customerType: "business";
   isActive: boolean;
   internationalName: string;
   shortName: string;
-  taxCode: string;
+  taxCode?: string;
   taxAddress?: string;
   officeAddress?: string;
   representative?: string;
   representativeTitle?: string;
-  phone: string;
+  /** `null` khi bị ẩn theo vai trò (customers.phone) */
+  phone?: string;
   email?: string;
   address?: string;
   note?: string;
@@ -63,7 +67,7 @@ export type CustomerDetail = IndividualCustomer | BusinessCustomer;
 
 // ─── Contact (available for individual and business customers) ───────────────
 export interface CustomerContact {
-  id: number;
+  id: string;
   fullName: string;
   phone?: string;
   email?: string;
@@ -75,7 +79,7 @@ export interface CustomerContact {
 
 // ─── Contact độc lập (/contacts) ────────────────────────────────────────────
 export interface Contact {
-  id: number;
+  id: string;
   fullName: string;
   phone?: string;
   email?: string;
@@ -88,7 +92,7 @@ export interface ContactListItem extends Contact {
 }
 
 export interface ContactCustomer {
-  customerId: number;
+  customerId: string;
   customerType: CustomerType;
   displayName: string;
   customerIsActive: boolean;
@@ -102,13 +106,14 @@ export interface ContactDetail extends Contact {
 
 // ─── Contract history item (GET /customers/:id/contracts) ─────────────────────
 export interface CustomerContractItem {
-  id: number;
+  id: string;
   contractNumber?: string;
   status: CustomerContractStatus;
   startDate: string;
   /** Không có khi HĐ chưa gán xe */
   endDate?: string;
-  totalAmount: number;
+  /** `null` khi bị ẩn theo vai trò (contracts.totals) */
+  totalAmount?: number | null;
   createdAt: string;
 }
 

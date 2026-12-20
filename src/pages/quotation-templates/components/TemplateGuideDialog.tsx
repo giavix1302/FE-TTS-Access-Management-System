@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Copy, Info, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CountBadge } from "@/components/shared/CountBadge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -633,9 +634,7 @@ export function TemplateGuideDialog({ open, onOpenChange }: TemplateGuideDialogP
             <TabsTrigger value="variables" className={TAB_TRIGGER}>
               Biến dữ liệu
               {catalog && (
-                <span className="rounded-full bg-primary-light px-1.5 py-0.5 text-[length:var(--fs-xs)] font-semibold leading-none text-primary">
-                  {catalog.variables.length}
-                </span>
+                <CountBadge count={catalog.variables.length} className="bg-primary-light text-primary" />
               )}
             </TabsTrigger>
             <TabsTrigger value="formatting" className={TAB_TRIGGER}>

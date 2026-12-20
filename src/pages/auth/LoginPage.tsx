@@ -126,6 +126,8 @@ function LoginCard() {
             avatarUrl: user.avatarUrl,
             roles: user.roles,
             permissions: user.permissions,
+            dataScopes: user.dataScopes,
+            hiddenFields: user.hiddenFields,
           },
           accessToken,
         );
@@ -181,7 +183,7 @@ function LoginCard() {
               id="login-identifier"
               {...register("identifier")}
               type="text"
-              placeholder="0901234567 hoặc email@congty.vn"
+              placeholder="Nhập email hoặc SĐT"
               autoComplete="username"
               autoCapitalize="none"
               aria-invalid={!!errors.identifier}

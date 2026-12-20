@@ -25,7 +25,7 @@ const GENERATE_TIMEOUT = 60000;
 export const getQuotations = (params?: GetQuotationsParams): Promise<QuotationListResponse> =>
   axiosInstance.get("/quotations", { params }).then((r) => r.data);
 
-export const getQuotationById = (id: number): Promise<ApiResponse<QuotationDetail>> =>
+export const getQuotationById = (id: string): Promise<ApiResponse<QuotationDetail>> =>
   axiosInstance.get(`/quotations/${id}`).then((r) => r.data);
 
 // 201 — tạo + sinh file trong 1 lượt; sinh file lỗi → BE rollback, báo giá KHÔNG được tạo
@@ -34,33 +34,33 @@ export const createQuotation = (body: CreateQuotationInput): Promise<ApiResponse
 
 // Không sinh lại file → sau khi sửa fileOutdated = true
 export const updateQuotation = (
-  id: number,
+  id: string,
   body: UpdateQuotationInput,
 ): Promise<ApiResponse<QuotationDetail>> =>
   axiosInstance.put(`/quotations/${id}`, body).then((r) => r.data);
 
 // Sinh lại file với dữ liệu mới nhất của KH / công ty / ngân hàng
 export const generateQuotationFile = (
-  id: number,
-  templateId?: number,
+  id: string,
+  templateId?: string,
 ): Promise<ApiResponse<QuotationDetail>> =>
   axiosInstance
     .post(`/quotations/${id}/generate`, templateId ? { templateId } : {}, { timeout: GENERATE_TIMEOUT })
     .then((r) => r.data);
 
 // Xóa mềm, 204 — link công khai chết theo
-export const deleteQuotation = (id: number): Promise<void> =>
+export const deleteQuotation = (id: string): Promise<void> =>
   axiosInstance.delete(`/quotations/${id}`).then(() => undefined);
 
 // Tạo link mới (link cũ ngừng hoạt động). Chưa có file → 400 QUOTATION_FILE_NOT_GENERATED
 export const createQuotationShareLink = (
-  id: number,
+  id: string,
   expiresInDays: number,
 ): Promise<QuotationShareLink> =>
   axiosInstance.post(`/quotations/${id}/share-link`, { expiresInDays }).then((r) => r.data.data);
 
 // 204
-export const revokeQuotationShareLink = (id: number): Promise<void> =>
+export const revokeQuotationShareLink = (id: string): Promise<void> =>
   axiosInstance.delete(`/quotations/${id}/share-link`).then(() => undefined);
 
 /** URL trang công khai gửi cho khách — FE tự ghép */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, LogOut, Menu, UserCircle } from "lucide-react";
+import { ChevronDown, LogOut, Menu, UserCircle } from "lucide-react";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { getUnreadCount } from "@/api/notifications.api";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
@@ -18,6 +18,7 @@ import { generateInitials } from "@/utils/helpers";
 import { logout } from "@/api/auth.api";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { AppTooltip } from "@/components/shared/AppTooltip";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 
 interface TopbarProps {
   onMobileMenuOpen: () => void;
@@ -26,7 +27,6 @@ interface TopbarProps {
 export default function Topbar({ onMobileMenuOpen }: TopbarProps) {
   const navigate = useNavigate();
   const { user, clearAuth } = useAuthStore();
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
@@ -79,20 +79,7 @@ export default function Topbar({ onMobileMenuOpen }: TopbarProps) {
 
       {/* Bên phải */}
       <div className="flex items-center gap-4">
-        {/* Icon chuông */}
-        <AppTooltip content="Thông báo" side="bottom">
-          <button
-            onClick={() => navigate("/notifications")}
-            className="cursor-pointer relative rounded p-1 text-[#718096] transition-colors hover:text-[#1A5FAB]"
-          >
-            <Bell size={20} />
-            {unreadCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#E74C3C] px-1 text-[11px] font-semibold text-white">
-                {unreadCount > 99 ? "99+" : unreadCount}
-              </span>
-            )}
-          </button>
-        </AppTooltip>
+        <NotificationBell />
 
         {/* Avatar + Dropdown */}
         <DropdownMenu>

@@ -17,13 +17,14 @@ import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { getServiceCatalog } from "@/api/service-catalog.api";
 import { getVehicles } from "@/api/vehicles.api";
 import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import {
   createEmptyLineDraft,
   getDraftTotal,
   type LineErrors,
   type LineItemDraft,
 } from "@/utils/draftLineItems";
-import { formatCurrency } from "@/utils/format";
+import { formatCurrency, shortId } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { ExtractedFileTotals } from "@/types/contract.types";
 
@@ -32,7 +33,7 @@ import type { ExtractedFileTotals } from "@/types/contract.types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceOption {
-  id: number;
+  id: string;
   name: string;
   description?: string;
   units: string[];
@@ -49,9 +50,9 @@ function LineVehicleSelect({
   onPick,
 }: {
   enabled: boolean;
-  excludeIds: number[];
+  excludeIds: string[];
   disabled: boolean;
-  onPick: (vehicle: { id: number; label: string }) => void;
+  onPick: (vehicle: { id: string; label: string }) => void;
 }) {
   const { data } = useQuery({
     queryKey: [...QUERY_KEYS.vehicles.all, { assignable: true, forDraft: true, excludeIds }],
@@ -65,7 +66,7 @@ function LineVehicleSelect({
     <Select
       value=""
       onValueChange={(v) => {
-        const vehicle = options.find((o) => o.id === Number(v));
+        const vehicle = options.find((o) => o.id === v);
         if (vehicle) onPick({ id: vehicle.id, label: `${vehicle.model} · ${vehicle.serialNumber}` });
       }}
       disabled={disabled}
@@ -109,6 +110,8 @@ interface DraftLineItemsProps {
   totalLabel?: string;
   /** Chú thích dưới dòng tổng */
   totalNote?: string;
+  /** Ẩn khối tạm tính — nơi dùng truyền khi tổng tương ứng bị ẩn theo vai trò (tổng HĐ, tổng báo giá) */
+  hideTotal?: boolean;
   /**
    * true (báo giá): chọn dịch vụ xong thì điền sẵn `description` của dịch vụ vào ô Ghi chú.
    * Chỉ ghi đè khi ghi chú đang trống hoặc vẫn là mô tả của dịch vụ trước đó (chưa bị người dùng sửa).
@@ -128,11 +131,18 @@ export function DraftLineItems({
   withVehicles = true,
   totalLabel = "Tổng cộng",
   totalNote,
+  hideTotal: hideTotalProp = false,
   prefillNoteFromDescription = false,
 }: DraftLineItemsProps) {
   // Thiếu service_catalog.view thì GET /service-catalog trả 403 → không gọi, ẩn nút thêm dịch vụ
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
   const canViewCatalog = hasPermission("service_catalog.view");
+  // Ẩn field theo vai trò (chỉ che khi đọc, form vẫn hiện đủ ô): thành tiền dòng bị che → bỏ khối tạm tính (tổng là cộng
+  // thành tiền các dòng). Đơn giá bị che → dòng đã lưu không điền sẵn được đơn giá: PUT báo giá gửi lại TOÀN BỘ dòng
+  // và `unitPrice` bắt buộc nên người dùng phải nhập lại từng dòng (validateLineDrafts chặn khi thiếu giá)
+  const hideTotal = hideTotalProp || isFieldHidden(HIDDEN_FIELDS.lineItems.lineTotal);
+  const needReenterPrice =
+    isFieldHidden(HIDDEN_FIELDS.lineItems.unitPrice) && lineItems.some((li) => li.id != null && li.unit_price == null);
   const { data: serviceCatalogRes } = useQuery({
     queryKey: QUERY_KEYS.serviceCatalog.all,
     queryFn: () => getServiceCatalog(),
@@ -177,6 +187,12 @@ export function DraftLineItems({
           </AppTooltip>
         )}
       </div>
+
+      {needReenterPrice && (
+        <p className="rounded-md bg-primary-light px-3 py-2 text-xs text-text-secondary">
+          Đơn giá đang bị ẩn với vai trò của bạn nên không điền sẵn được. Nhập lại đơn giá của từng dòng trước khi lưu.
+        </p>
+      )}
 
       {lineItems.length === 0 ? (
         <p className="text-sm text-text-secondary py-4 px-3 text-center border border-dashed border-border rounded-lg">
@@ -226,7 +242,7 @@ export function DraftLineItems({
                     <Select
                       value={item.service_id ? String(item.service_id) : ""}
                       onValueChange={(v) => {
-                        const svc = services.find((s) => s.id === Number(v));
+                        const svc = services.find((s) => s.id === v);
                         if (!svc) return;
                         // Ghi chú còn nguyên (trống / đúng mô tả dịch vụ cũ) → thay bằng mô tả dịch vụ mới;
                         // người dùng đã tự sửa thì giữ nguyên
@@ -252,7 +268,7 @@ export function DraftLineItems({
                       <SelectContent>
                         {missingCurrentService && (
                           <SelectItem value={String(item.service_id)} disabled>
-                            {item.service_name || `Dịch vụ #${item.service_id}`}
+                            {item.service_name || `Dịch vụ #${shortId(item.service_id)}`}
                           </SelectItem>
                         )}
                         {services.map((s) => (
@@ -378,7 +394,7 @@ export function DraftLineItems({
                                 >
                                   <div className="flex items-center justify-between text-xs font-medium text-text-primary">
                                     <span>
-                                      {vehicleDraft.label ?? `Xe #${vehicleDraft.vehicle_id}`}
+                                      {vehicleDraft.label ?? `Xe #${shortId(vehicleDraft.vehicle_id)}`}
                                     </span>
                                     <button
                                       type="button"
@@ -479,6 +495,12 @@ export function DraftLineItems({
 
           {/* Tạm tính trước VAT — tổng chính thức (kèm VAT công ty) do BE tính sau khi lưu */}
           {/* Có tổng đọc từ file → hiện thêm tiền thuế + tổng cộng theo file (gộp chung 1 khối) */}
+          {hideTotal ? (
+          <div className="flex items-center justify-between rounded-lg bg-primary-light px-3 py-2.5 text-sm">
+            <span className="font-medium text-text-primary">{totalLabel}</span>
+            <span className="font-semibold text-primary">{HIDDEN_VALUE_MASK}</span>
+          </div>
+          ) : (
           <div className="rounded-lg bg-primary-light px-3 py-2.5">
             {fileTotals && (
               <>
@@ -503,6 +525,7 @@ export function DraftLineItems({
             </div>
             {totalNote && <p className="mt-1 text-xs text-text-secondary">{totalNote}</p>}
           </div>
+          )}
         </div>
       )}
     </div>

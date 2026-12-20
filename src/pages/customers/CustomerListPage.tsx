@@ -16,6 +16,7 @@ import { QUERY_KEYS } from "@/utils/queryKeys";
 import { normalizeTaxCode, TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
 import { formatDateTime } from "@/utils/format";
 import { applyApiErrors } from "@/utils/apiError";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { useDebounce } from "@/hooks/useDebounce";
 import { usePermission } from "@/hooks/usePermission";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -584,8 +585,14 @@ function CreateCustomerDialog({
 // ─── CustomerListPage ─────────────────────────────────────────────────────────
 export default function CustomerListPage() {
   const navigate = useNavigate();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
   const canEdit = hasPermission("customers.create");
+  // Ẩn field theo vai trò: hiện ******; ô tìm kiếm cũng không khớp theo field bị ẩn (docs-10122026-hidden-fields-remap)
+  const hidePhone = isFieldHidden(HIDDEN_FIELDS.customers.phone);
+  const hideEmail = isFieldHidden(HIDDEN_FIELDS.customers.email);
+  const searchPlaceholder = `Tìm ${["tên", "tên viết tắt", !hidePhone && "SĐT", !hideEmail && "email"]
+    .filter(Boolean)
+    .join(", ")}...`;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -691,7 +698,7 @@ export default function CustomerListPage() {
       header: "Điện thoại",
       cell: ({ row }) => (
         <span className="text-text-secondary text-[length:var(--fs-sm)]">
-          {displayOptionalValue(row.original.phone)}
+          {hidePhone ? HIDDEN_VALUE_MASK : displayOptionalValue(row.original.phone)}
         </span>
       ),
     },
@@ -700,7 +707,7 @@ export default function CustomerListPage() {
       header: "Email",
       cell: ({ row }) => (
         <span className="text-text-secondary text-[length:var(--fs-sm)]">
-          {displayOptionalValue(row.original.email)}
+          {hideEmail ? HIDDEN_VALUE_MASK : displayOptionalValue(row.original.email)}
         </span>
       ),
     },
@@ -756,7 +763,7 @@ export default function CustomerListPage() {
           setSearch(value);
           resetPage();
         }}
-        searchPlaceholder="Tìm tên, tên viết tắt, SĐT, email..."
+        searchPlaceholder={searchPlaceholder}
         activeFilterCount={Number(!!typeFilter) + Number(!!activeFilter)}
         onClearFilters={() => {
           setTypeFilter("");
@@ -911,13 +918,12 @@ export default function CustomerListPage() {
                   </div>
                 </div>
 
+                {/* Row 2: phone + email — bị ẩn theo vai trò thì hiện "******" (không báo nhầm "Chưa có liên hệ") */}
                 <Separator />
-
-                {/* Row 2: phone + email */}
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-[length:var(--fs-sm)] text-text-secondary">
-                  {c.phone && <span>{c.phone}</span>}
-                  {c.email && <span className="truncate">{c.email}</span>}
-                  {!c.phone && !c.email && (
+                  {(hidePhone || c.phone) && <span>{hidePhone ? HIDDEN_VALUE_MASK : c.phone}</span>}
+                  {(hideEmail || c.email) && <span className="truncate">{hideEmail ? HIDDEN_VALUE_MASK : c.email}</span>}
+                  {!hidePhone && !hideEmail && !c.phone && !c.email && (
                     <span className="text-text-disabled">Chưa có liên hệ</span>
                   )}
                 </div>

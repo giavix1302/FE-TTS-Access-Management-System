@@ -360,11 +360,15 @@ function TotalsTable({ result, selected }: { result: RecordSyncResult; selected:
   if (!totals || !after) return null;
   const { current, fromFile, vatRate } = totals;
   const money = (v?: number | null) => (v == null ? "—" : formatCurrency(v));
-  const rows: [string, number | undefined | null, number | undefined | null, number | undefined | null][] = [
-    ["Tạm tính", current.subtotal, after.subtotal, fromFile?.subtotal],
-    [`VAT${vatRate != null ? ` (${vatRate}%)` : ""}`, current.taxAmount, after.taxAmount, fromFile?.taxAmount],
-    ["Tổng cộng", current.totalAmount, after.totalAmount, fromFile?.totalAmount],
-  ];
+  // Tiền bị ẩn theo vai trò thì BE bỏ key → hàng không còn số nào thì bỏ hàng, không còn hàng nào thì bỏ bảng
+  const rows = (
+    [
+      ["Tạm tính", current.subtotal, after.subtotal, fromFile?.subtotal],
+      [`VAT${vatRate != null ? ` (${vatRate}%)` : ""}`, current.taxAmount, after.taxAmount, fromFile?.taxAmount],
+      ["Tổng cộng", current.totalAmount, after.totalAmount, fromFile?.totalAmount],
+    ] as [string, number | undefined | null, number | undefined | null, number | undefined | null][]
+  ).filter(([, cur, aft, file]) => cur != null || aft != null || file != null);
+  if (!rows.length) return null;
   const fileVatDiffers = fromFile?.vatRate != null && vatRate != null && fromFile.vatRate !== vatRate;
   return (
     <div className="space-y-2">
@@ -406,7 +410,7 @@ function SectionTitle({ children }: { children: ReactNode }) {
 
 export interface PreparedSyncFile {
   /** File tạm vừa upload → gửi vào route so sánh và PUT bản ghi. Không có = so với file đang gắn (lý lịch xe) */
-  documentId?: number;
+  documentId?: string;
   fileName: string;
   sasUrl: string;
 }
@@ -419,11 +423,11 @@ export interface RecordSyncDialogProps {
   /** Chạy ngay khi mở: upload tạm (trả `documentId`), hoặc thay file luôn (lý lịch xe, kèm `fileCommitted`) */
   prepare: (file: File) => Promise<PreparedSyncFile>;
   /** Gọi route `…/sync/extract` */
-  compare: (documentId?: number) => Promise<RecordSyncResult>;
+  compare: (documentId?: string) => Promise<RecordSyncResult>;
   /** PUT bản ghi — body gồm field đã tick (+ `documentId` khi file chưa gắn) */
   update: (body: Record<string, string | number>) => Promise<unknown>;
   /** HĐ / phụ lục: áp dụng cả dòng dịch vụ */
-  lines?: { contractId: number; addendumId?: number };
+  lines?: { contractId: string; addendumId?: string };
   /** Sau khi áp dụng (kể cả có dòng lỗi) — invalidate query */
   onApplied: () => void;
   /** Có quyền `extract.use` (+ quyền sửa bản ghi). Không có → chỉ "Lưu file" */
@@ -483,7 +487,7 @@ export function RecordSyncDialog({
   }
 
   // Nhận id trực tiếp (không đọc state) vì lần tự chạy gọi ngay sau setPrepared. Nút đã disable khi đang chạy
-  async function handleCompare(documentId?: number) {
+  async function handleCompare(documentId?: string) {
     const seq = seqRef.current;
     setComparing(true);
     try {

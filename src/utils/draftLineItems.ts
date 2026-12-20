@@ -10,7 +10,7 @@ import type { QuotationLineInput, QuotationLineItem } from "@/types/quotation.ty
 // Phần giao diện: pages/contracts/components/DraftLineItems.tsx
 
 export interface VehicleDraft {
-  vehicle_id: number;
+  vehicle_id: string;
   /** Chỉ để hiển thị trong form (danh sách xe lọc phía BE nên xe đã chọn có thể không còn trong trang kết quả) — không gửi lên BE */
   label?: string;
   work_days: number;
@@ -20,8 +20,8 @@ export interface VehicleDraft {
 export interface LineItemDraft {
   _key: string; // local unique key
   /** Dòng đã lưu (chỉ dùng khi sửa báo giá — PUT gửi kèm id để BE sửa thay vì thêm mới) */
-  id?: number;
-  service_id: number | null;
+  id?: string;
+  service_id: string | null;
   service_name: string;
   unit: string;
   // Dịch vụ cho phép gán xe (allowVehicle) — chỉ dòng này mới chọn được xe
@@ -154,7 +154,7 @@ export function buildQuotationLinesPayload(lines: LineItemDraft[]): QuotationLin
 /** Dòng của báo giá đã lưu → nháp để điền form Sửa báo giá (theo sortOrder) */
 export function draftsFromQuotationLines(items: QuotationLineItem[]): LineItemDraft[] {
   return [...items]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    .sort((a, b) => a.sortOrder - b.sortOrder) // ổn định: cùng sortOrder giữ thứ tự BE
     .map((item) => ({
       _key: crypto.randomUUID(),
       id: item.id,
@@ -163,7 +163,8 @@ export function draftsFromQuotationLines(items: QuotationLineItem[]): LineItemDr
       unit: item.unit,
       allow_vehicle: item.service.allowVehicle,
       allow_duration: item.service.allowDuration,
-      unit_price: item.unitPrice,
+      // Giá bị che → null: để trống (undefined), người dùng nhập lại — không điền 0
+      unit_price: item.unitPrice ?? undefined,
       quantity: item.quantity,
       duration: item.duration,
       vehicles: [],

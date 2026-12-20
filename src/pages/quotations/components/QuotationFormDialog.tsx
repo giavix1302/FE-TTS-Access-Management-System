@@ -27,6 +27,7 @@ import {
   MobileSheetFooter,
 } from "@/components/shared/MobileSheet";
 import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
+import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import { CustomerPicker, type CustomerOption } from "@/pages/contracts/components/CustomerPicker";
 import { CreateCustomerModal } from "@/pages/contracts/components/CreateCustomerModal";
 import { getQuotationTemplates } from "@/api/quotation-templates.api";
@@ -50,8 +51,8 @@ const SITE_ADDRESS_MAX = 500;
 
 // templateId chỉ bắt buộc khi soạn mới — kiểm tra trong onSubmit (form sửa không có ô Mẫu)
 const quotationSchema = z.object({
-  templateId: z.number().optional(),
-  customerId: z.number({ error: "Bắt buộc chọn khách hàng" }),
+  templateId: z.string().optional(),
+  customerId: z.string({ error: "Bắt buộc chọn khách hàng" }).min(1, "Bắt buộc chọn khách hàng"),
   siteAddress: z
     .string({ error: "Bắt buộc nhập địa điểm công trường" })
     .trim()
@@ -74,7 +75,7 @@ interface QuotationFormDialogProps {
 export function QuotationFormDialog({ open, onOpenChange, quotation }: QuotationFormDialogProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
   const canManageTemplates = hasPermission("quotation_templates.manage");
   const canCreateCustomer = hasPermission("customers.create");
   const isEdit = !!quotation;
@@ -267,7 +268,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
                         <Select
                           value={value ? String(value) : ""}
                           onValueChange={(v) => {
-                            field.onChange(Number(v));
+                            field.onChange(v);
                             clearErrors("templateId");
                           }}
                           disabled={templatesLoading}
@@ -351,6 +352,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
               emptyHint="Thêm ít nhất 1 dịch vụ"
               totalLabel="Tạm tính (chưa VAT)"
               totalNote="Chỉ để tham khảo. VAT và tổng cộng do hệ thống tính khi lưu."
+              hideTotal={isFieldHidden(HIDDEN_FIELDS.quotations.totals)}
             />
 
             {isEdit && quotation?.document && (

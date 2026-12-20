@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Archive, ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
-import { formatDateTime } from "@/utils/format";
+import { formatDateTime, shortId } from "@/utils/format";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import {
   getAuditActionBadge,
   getAuditActorName,
@@ -73,8 +74,8 @@ function summarizeGroup(group: AuditLogListItem[]): GroupSummary {
     // Chỉ đổi bảng con → bản ghi gốc được coi là "Cập nhật"
     action: head?.action ?? "update",
     target: head
-      ? `${getAuditEntityLabel(head.entityType)} #${head.entityId}`
-      : `${getAuditEntityLabel(first.rootType!)} #${first.rootId}`,
+      ? `${getAuditEntityLabel(head.entityType)} #${shortId(head.entityId)}`
+      : `${getAuditEntityLabel(first.rootType!)} #${shortId(first.rootId)}`,
     details,
     entries: head ? [head, ...others] : others,
   };
@@ -98,7 +99,7 @@ function ActionIcon({ action, size = "md" }: { action: AuditAction; size?: "sm" 
 
 // ─── Entry (dòng con khi mở rộng) ─────────────────────────────────────────────
 
-function EntryLine({ log, onSelect }: { log: AuditLogListItem; onSelect: (id: number) => void }) {
+function EntryLine({ log, onSelect }: { log: AuditLogListItem; onSelect: (id: string) => void }) {
   const { label } = getAuditActionBadge(log.action);
   const changed = summarizeAuditChange(log);
   return (
@@ -111,7 +112,9 @@ function EntryLine({ log, onSelect }: { log: AuditLogListItem; onSelect: (id: nu
       <span className="shrink-0 text-text-secondary">{label}</span>
       <span className="shrink-0 text-text-primary">
         {getAuditEntityLabel(log.entityType)}{" "}
-        <span className="font-mono text-[length:var(--fs-sm)] text-text-secondary">#{log.entityId}</span>
+        <AppTooltip content={log.entityId}>
+          <span className="font-mono text-[length:var(--fs-sm)] text-text-secondary">#{shortId(log.entityId)}</span>
+        </AppTooltip>
       </span>
       {changed && <span className="min-w-0 truncate text-text-secondary">· {changed}</span>}
       <ChevronRight size={14} className="ml-auto shrink-0 text-text-disabled group-hover:text-primary" />
@@ -123,7 +126,7 @@ function EntryLine({ log, onSelect }: { log: AuditLogListItem; onSelect: (id: nu
 
 interface AuditLogGroupRowProps {
   group: AuditLogListItem[];
-  onSelect: (id: number) => void;
+  onSelect: (id: string) => void;
 }
 
 export function AuditLogGroupRow({ group, onSelect }: AuditLogGroupRowProps) {

@@ -24,7 +24,10 @@ export function isContractOpen(status: string) {
 
 // Lý do khóa thao tác khi HĐ đã đóng — dùng làm tooltip cho nút bị mờ (có quyền nhưng HĐ không còn mở).
 // HĐ còn mở → undefined. Quy ước: thiếu quyền thì ẩn nút, bị chặn do trạng thái thì hiện mờ + lý do
-export function getContractLockedReason(status: string): string | undefined {
+// `scopeReason` (phạm vi dữ liệu, xem useContractScope) được ưu tiên: câu "Mở lại hợp đồng để thao tác" sai khi
+// người dùng cũng không mở lại được vì HĐ nằm ngoài số ngày được thao tác
+export function getContractLockedReason(status: string, scopeReason?: string): string | undefined {
+  if (scopeReason) return scopeReason
   if (isContractOpen(status)) return undefined
   return status === 'completed'
     ? 'Hợp đồng đã hoàn thành. Mở lại hợp đồng để thao tác'

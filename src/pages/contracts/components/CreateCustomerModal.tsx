@@ -22,7 +22,7 @@ export function CreateCustomerModal({
   initialValues,
 }: {
   onClose: () => void;
-  onCreated: (id: number) => void;
+  onCreated: (id: string) => void;
   initialValues?: ExtractedCustomerFields;
 }) {
   const queryClient = useQueryClient();

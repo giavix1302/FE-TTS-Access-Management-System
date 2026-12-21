@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ListFilter, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CountBadge } from "@/components/shared/CountBadge";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -52,9 +53,7 @@ export function FilterToolbar({
               <ListFilter className="h-4 w-4" />
               <span>Bộ lọc</span>
               {activeFilterCount > 0 && (
-                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white">
-                  {activeFilterCount}
-                </span>
+                <CountBadge count={activeFilterCount} className="bg-primary text-white" />
               )}
             </Button>
           </PopoverTrigger>

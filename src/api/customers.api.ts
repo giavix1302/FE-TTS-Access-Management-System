@@ -29,7 +29,7 @@ interface PagedApiResponse<T> {
 }
 
 export interface CreateCustomerResult {
-  id: number;
+  id: string;
   customerType: CustomerType;
   displayName: string;
   phone: string;
@@ -122,7 +122,7 @@ export type UpdateCustomerContactBody = Partial<ContactInput> & {
 };
 
 export interface LinkCustomerContactBody {
-  contactId: number;
+  contactId: string;
   title?: string | null;
   isPrimary?: boolean;
 }
@@ -138,7 +138,7 @@ export const getCustomers = (params?: GetCustomersParams) =>
     .get<PagedApiResponse<CustomerListItem>>("/customers", { params })
     .then((r) => r.data);
 
-export const getCustomerById = (id: number) =>
+export const getCustomerById = (id: string) =>
   axiosInstance
     .get<ApiResponse<CustomerDetail>>(`/customers/${id}`)
     .then((r) => r.data);
@@ -156,12 +156,12 @@ export const createBusinessCustomer = (body: CreateBusinessCustomerBody) =>
     })
     .then((r) => r.data);
 
-export const updateIndividualCustomer = (id: number, body: UpdateIndividualCustomerBody) =>
+export const updateIndividualCustomer = (id: string, body: UpdateIndividualCustomerBody) =>
   axiosInstance
     .put<ApiResponse<CustomerDetail>>(`/customers/${id}/individual`, body)
     .then((r) => r.data);
 
-export const updateBusinessCustomer = (id: number, body: UpdateBusinessCustomerBody) =>
+export const updateBusinessCustomer = (id: string, body: UpdateBusinessCustomerBody) =>
   axiosInstance
     .put<ApiResponse<CustomerDetail>>(`/customers/${id}/business`, {
       ...body,
@@ -171,46 +171,46 @@ export const updateBusinessCustomer = (id: number, body: UpdateBusinessCustomerB
     })
     .then((r) => r.data);
 
-export const activateCustomer = (id: number) =>
+export const activateCustomer = (id: string) =>
   axiosInstance
     .put<void>(`/customers/${id}/activate`)
     .then(() => undefined);
 
-export const deactivateCustomer = (id: number) =>
+export const deactivateCustomer = (id: string) =>
   axiosInstance
     .put<void>(`/customers/${id}/deactivate`)
     .then(() => undefined);
 
-export const getCustomerContracts = (id: number, params?: GetCustomerContractsParams) =>
+export const getCustomerContracts = (id: string, params?: GetCustomerContractsParams) =>
   axiosInstance
     .get<PagedApiResponse<CustomerContractItem>>(`/customers/${id}/contracts`, { params })
     .then((r) => r.data);
 
-export const getCustomerContacts = (id: number) =>
+export const getCustomerContacts = (id: string) =>
   axiosInstance
     .get<ApiResponse<CustomerContact[]>>(`/customers/${id}/contacts`)
     .then((r) => r.data);
 
-export const createCustomerContact = (id: number, body: CustomerContactInput) =>
+export const createCustomerContact = (id: string, body: CustomerContactInput) =>
   axiosInstance
     .post<ApiResponse<CustomerContact>>(`/customers/${id}/contacts`, body)
     .then((r) => r.data);
 
-export const linkCustomerContact = (id: number, body: LinkCustomerContactBody) =>
+export const linkCustomerContact = (id: string, body: LinkCustomerContactBody) =>
   axiosInstance
     .post<ApiResponse<CustomerContact>>(`/customers/${id}/contacts/link`, body)
     .then((r) => r.data);
 
 export const updateCustomerContact = (
-  id: number,
-  contactId: number,
+  id: string,
+  contactId: string,
   body: UpdateCustomerContactBody,
 ) =>
   axiosInstance
     .put<ApiResponse<CustomerContact>>(`/customers/${id}/contacts/${contactId}`, body)
     .then((r) => r.data);
 
-export const deleteCustomerContact = (id: number, contactId: number) =>
+export const deleteCustomerContact = (id: string, contactId: string) =>
   axiosInstance
     .delete<void>(`/customers/${id}/contacts/${contactId}`)
     .then(() => undefined);
@@ -220,14 +220,14 @@ export const getContacts = (params?: GetContactsParams) =>
     .get<PagedApiResponse<ContactListItem>>("/contacts", { params })
     .then((r) => r.data);
 
-export const getContactById = (id: number) =>
+export const getContactById = (id: string) =>
   axiosInstance.get<ApiResponse<ContactDetail>>(`/contacts/${id}`).then((r) => r.data);
 
 export const createContact = (body: ContactInput) =>
   axiosInstance.post<ApiResponse<Contact>>("/contacts", body).then((r) => r.data);
 
-export const updateContact = (id: number, body: Partial<ContactInput>) =>
+export const updateContact = (id: string, body: Partial<ContactInput>) =>
   axiosInstance.put<ApiResponse<Contact>>(`/contacts/${id}`, body).then((r) => r.data);
 
-export const deactivateContact = (id: number) =>
+export const deactivateContact = (id: string) =>
   axiosInstance.delete<void>(`/contacts/${id}`).then(() => undefined);

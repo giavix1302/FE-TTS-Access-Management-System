@@ -8,15 +8,15 @@ export interface AuditFieldChange {
 }
 
 interface AuditLogBase {
-  id: number;
+  id: string;
   occurredAt: string;
-  userId: number | null;
+  userId: string | null;
   userName: string | null;
   action: AuditAction;
   entityType: string;
   entityId: string;
   rootType: string | null;
-  rootId: number | string | null;
+  rootId: string | null;
   requestId: string | null;
 }
 
@@ -47,7 +47,7 @@ export interface AuditLogsResponse {
 export interface AuditLogGroup {
   requestId: string | null;
   occurredAt: string;
-  userId: number | null;
+  userId: string | null;
   userName: string | null;
   count: number;
   items: AuditLogListItem[];
@@ -62,7 +62,7 @@ export interface AuditLogGroupsResponse {
 export interface AuditLogParams {
   entityType?: string;
   entityId?: string;
-  userId?: number;
+  userId?: string;
   from?: string; // YYYY-MM-DD
   to?: string; // YYYY-MM-DD — BE tính trọn ngày
   page?: number;

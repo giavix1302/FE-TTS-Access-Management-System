@@ -8,18 +8,18 @@ export type CreatableIncidentType = Exclude<IncidentType, 'breakdown'>
 export type ChargedTo = 'customer' | 'company'
 
 export interface CreateContractInput {
-  customerId: number
+  customerId: string
   startDate: string
   siteAddress: string
   contractNumber?: string
   /** ≥ 0, không gửi = 0. Chỉ để hiển thị, không ảnh hưởng công nợ */
   depositAmount?: number
-  documentId?: number
+  documentId?: string
   lineItems?: CreateContractLineItemInput[]
 }
 
 export interface CreateContractLineItemInput {
-  serviceId: number
+  serviceId: string
   unitPrice: number
   quantity: number
   unit?: string
@@ -31,7 +31,7 @@ export interface CreateContractLineItemInput {
 
 // Không có deployDate: BE tự ghi khi xe chuyển sang renting (gửi có giá trị → 400)
 export interface CreateContractVehicleInput {
-  vehicleId: number
+  vehicleId: string
   workDays?: number
   note?: string
 }
@@ -42,7 +42,7 @@ export interface UpdateContractInput {
   siteAddress?: string
   /** Không gửi = không đổi */
   depositAmount?: number
-  documentId?: number
+  documentId?: string
 }
 
 export interface ChangeContractStatusInput {
@@ -52,14 +52,14 @@ export interface ChangeContractStatusInput {
 }
 
 export interface CreateLineItemInput {
-  serviceId: number
+  serviceId: string
   unitPrice: number
   quantity: number
   unit?: string
   duration?: number
   sortOrder?: number
   /** Có = dòng thuộc phụ lục này (phụ lục không thuộc HĐ → 404 ADDENDUM_NOT_FOUND) */
-  addendumId?: number
+  addendumId?: string
   /** ≤ 500 */
   note?: string
 }
@@ -77,11 +77,11 @@ export interface UpdateLineItemInput {
 
 // Không có deployDate: BE tự ghi khi xe chuyển sang renting (gửi có giá trị → 400)
 export interface AddContractVehicleInput {
-  lineItemId: number
-  vehicleId: number
+  lineItemId: string
+  vehicleId: string
   workDays?: number
   note?: string
-  replacesContractVehicleId?: number
+  replacesContractVehicleId?: string
 }
 
 // BE không nhận returnDate ở đây — ngày trả chỉ ghi qua PATCH /vehicles/{id}/status
@@ -93,7 +93,7 @@ export interface UpdateContractVehicleInput {
   /** Không gửi = không đổi; chuỗi rỗng = xóa. */
   note?: string
   /** Chỉ dùng để đổi xe còn ở bãi. */
-  vehicleId?: number
+  vehicleId?: string
 }
 
 // Tiền phụ lục BE tự tính từ các dòng của phụ lục → body không có tiền / ngày kết thúc mới.
@@ -104,7 +104,7 @@ export interface CreateAddendumInput {
    *  Trước ngày bắt đầu HĐ → 400 ADDENDUM_START_BEFORE_CONTRACT */
   startDate: string
   content?: string
-  documentId?: number
+  documentId?: string
   /** Cùng dạng với POST /contracts (mỗi dòng kèm `vehicles[]` được). Lưu 1 lượt: một dòng lỗi → không tạo gì */
   lineItems?: CreateContractLineItemInput[]
 }
@@ -123,7 +123,7 @@ export interface CreateAcceptanceRecordInput {
   excludedDays?: number
   /** ≤ 500; PUT "" = xóa */
   excludedReason?: string
-  documentId?: number
+  documentId?: string
 }
 
 export interface CreateInvoiceInput {
@@ -136,11 +136,11 @@ export interface CreateInvoiceInput {
   /** > 0; |subtotal + taxAmount − totalAmount| > 1.000đ → 400 AMOUNT_MISMATCH */
   totalAmount: number
   note?: string
-  documentId?: number
+  documentId?: string
 }
 
 export interface CreateIncidentInput {
-  contractVehicleId: number
+  contractVehicleId: string
   incidentDate: string
   incidentType: CreatableIncidentType
   description: string
@@ -164,7 +164,7 @@ export interface UpdateIncidentInput {
 // Customer trong GET /contracts/{id} — BE KHÔNG trả displayName (chỉ list có).
 // Tên hiển thị: business = internationalName (CompanyName), individual = fullName
 export interface ContractCustomerBusiness {
-  id: number
+  id: string
   customerType: 'business'
   isActive?: boolean
   internationalName?: string
@@ -178,7 +178,7 @@ export interface ContractCustomerBusiness {
 }
 
 export interface ContractCustomerIndividual {
-  id: number
+  id: string
   customerType: 'individual'
   isActive?: boolean
   fullName?: string
@@ -198,13 +198,13 @@ export type ContractCustomer = ContractCustomerBusiness | ContractCustomerIndivi
 
 /** Customer trong list GET /contracts (BE ContractCustomerBrief) — chỉ có id/type/displayName */
 export interface ContractCustomerBrief {
-  id: number
+  id: string
   customerType: 'business' | 'individual'
   displayName: string
 }
 
 export interface ContractListItem {
-  id: number
+  id: string
   contractNumber?: string
   status: ContractStatus
   customer: ContractCustomerBrief
@@ -214,10 +214,10 @@ export interface ContractListItem {
   endDate?: string
   /** BE tính (HĐ active và endDate < hôm nay giờ VN). Chỉ là chip phụ — status vẫn là active. FE KHÔNG tự tính lại */
   isExpired: boolean
-  /** Chỉ để hiển thị, không ảnh hưởng công nợ */
-  depositAmount: number
-  /** Chỉ cộng dòng HĐ gốc */
-  totalAmount: number
+  /** Chỉ để hiển thị, không ảnh hưởng công nợ. `null` khi bị ẩn theo vai trò (contracts.deposit_amount) */
+  depositAmount?: number | null
+  /** Chỉ cộng dòng HĐ gốc. `null` khi bị ẩn theo vai trò (contracts.totals) — đừng hiện 0 ₫ */
+  totalAmount?: number | null
   /** Chỉ có ở list. Số xe đã gán vào dòng dịch vụ (kể cả dòng phụ lục), tính cả xe đã trả; xe được thay vẫn chỉ tính 1. ≥ 0 */
   vehicleCount: number
   createdAt: string
@@ -225,25 +225,34 @@ export interface ContractListItem {
 
 export interface ContractDetail extends Omit<ContractListItem, 'customer' | 'vehicleCount'> {
   customer: ContractCustomer
-  siteAddress: string
-  subtotal: number
-  taxAmount: number
+  siteAddress?: string
+  /** `null` khi bị ẩn theo vai trò (contracts.totals) */
+  subtotal?: number | null
+  taxAmount?: number | null
   document?: ContractDocument
   /** Cả dòng HĐ gốc lẫn dòng phụ lục (dòng gốc trước, rồi theo phụ lục) — nhóm theo addendumId */
   lineItems: LineItem[]
   vehicles: ContractVehicle[]
-  createdBy?: { id: number; fullName: string }
+  createdBy?: { id: string; fullName: string }
+  /**
+   * Phạm vi dữ liệu (docs-05122026 §4): có `contracts.update` VÀ HĐ nằm trong phạm vi của quyền đó.
+   * Chỉ tính quyền + phạm vi, KHÔNG tính trạng thái. Thiếu key (BE cũ) = coi như true
+   */
+  canUpdate?: boolean
+  /** Có `contracts.finance` VÀ trong phạm vi — false thì không gọi GET hóa đơn / BBNT / summary (BE trả 403) */
+  canManageFinance?: boolean
 }
 
 export interface ContractSummary {
-  contractId: number
+  contractId: string
   startDate: string
+  /** Cả 4 số tiền là `null` khi bị ẩn theo vai trò (contracts.summary) — đừng hiện 0 ₫ */
   /** Chưa có BBNT: tổng HĐ gốc + tổng các phụ lục */
-  amountPayable: number
+  amountPayable?: number | null
   /** Tổng totalAmount của hóa đơn */
-  amountPaid: number
-  amountRemaining: number
-  totalAddendums: number
+  amountPaid?: number | null
+  amountRemaining?: number | null
+  totalAddendums?: number | null
   acceptanceRecordCount: number
   addendumCount: number
   invoiceCount: number
@@ -252,7 +261,7 @@ export interface ContractSummary {
 // name/unit/allowVehicle đều LIVE theo danh mục hiện tại (đổi tên dịch vụ → mọi HĐ hiển thị tên mới).
 // Có sẵn trong GET /contracts/{id} nên staff không xem được danh mục vẫn biết dòng nào gán được xe
 export interface ServiceBrief {
-  id: number
+  id: string
   name: string
   units: string[]
   allowVehicle: boolean
@@ -261,17 +270,18 @@ export interface ServiceBrief {
 }
 
 export interface LineItem {
-  id: number
+  id: string
   service: ServiceBrief
   /** Đơn vị chốt trên dòng; không lấy đơn vị hiển thị từ service. */
   unit: string
-  unitPrice: number
+  /** `null` khi bị ẩn theo vai trò (contract_line_items.unit_price / line_total) */
+  unitPrice?: number | null
   quantity: number
   duration?: number
-  lineTotal: number
+  lineTotal?: number | null
   sortOrder: number
   /** Không có = dòng HĐ gốc */
-  addendumId?: number
+  addendumId?: string
   note?: string
 }
 
@@ -279,19 +289,19 @@ export interface LineItem {
 // id là contractVehicleId — KHÁC vehicle.id. Mỗi dòng có tối đa `quantity` lần giao chưa trả.
 // Ngày null bị BE bỏ key → optional, KHÔNG so sánh `=== null`
 export interface ContractVehicle {
-  id: number
-  lineItemId: number
-  vehicle: { id: number; model: string; serialNumber: string; status: VehicleStatus }
+  id: string
+  lineItemId: string
+  vehicle: { id: string; model: string; serialNumber: string; status: VehicleStatus }
   deployDate?: string
   returnDate?: string
   /** Số ngày xe này làm, không cộng dồn với xe trước — BE cộng theo chuỗi thay xe để ra endDate */
   workDays: number
   note?: string
-  replacesContractVehicleId?: number
+  replacesContractVehicleId?: string
 }
 
 export interface ContractDocument {
-  id: number
+  id: string
   docType: string
   fileName: string
   mimeType: string
@@ -303,68 +313,71 @@ export interface ContractDocument {
 }
 
 export interface Addendum {
-  id: number
+  id: string
   addendumNumber?: string
   startDate?: string
-  /** Tự tính từ lineItems của phụ lục (cùng VAT công ty) — chỉ đọc */
-  subtotal: number
-  taxAmount: number
-  totalAmount: number
+  /** Tự tính từ lineItems của phụ lục (cùng VAT công ty) — chỉ đọc. `null` khi bị ẩn theo vai trò (contract_addendums.totals) */
+  subtotal?: number | null
+  taxAmount?: number | null
+  totalAmount?: number | null
   lineItems: LineItem[]
   content?: string
   document?: ContractDocument
   createdAt: string
-  createdBy?: { id: number; fullName: string }
+  createdBy?: { id: string; fullName: string }
 }
 
 export interface AcceptanceRecord {
-  id: number
+  id: string
   recordNumber: string
-  subtotal: number
-  taxAmount: number
-  totalAmount: number
-  depositAmount: number
+  /** `null` khi bị ẩn theo vai trò (contract_acceptance_records.totals; depositAmount theo .deposit_amount) */
+  subtotal?: number | null
+  taxAmount?: number | null
+  totalAmount?: number | null
+  depositAmount?: number | null
   excludedDays: number
   excludedReason?: string
   document?: ContractDocument
   createdAt: string
-  createdBy?: { id: number; fullName: string }
+  createdBy?: { id: string; fullName: string }
 }
 
 export interface Invoice {
-  id: number
+  id: string
   /** Hóa đơn tạo trước 27/10 trên DB dev: rỗng, 3 khoản tiền = 0 */
   invoiceSymbol?: string
   invoiceNumber?: string
   invoiceDate: string
-  subtotal: number
-  taxAmount: number
-  totalAmount: number
+  /** `null` khi bị ẩn theo vai trò (contract_invoices.totals) */
+  subtotal?: number | null
+  taxAmount?: number | null
+  totalAmount?: number | null
   note?: string
   document?: ContractDocument
   createdAt: string
-  createdBy?: { id: number; fullName: string }
+  createdBy?: { id: string; fullName: string }
 }
 
 export interface Incident {
-  id: number
+  id: string
   contractVehicle: {
-    id: number
-    vehicle: { id: number; model: string; serialNumber: string }
+    id: string
+    vehicle: { id: string; model: string; serialNumber: string }
   }
   incidentDate: string
   incidentType: IncidentType
   description: string
   downtimeDays?: number
-  costAmount?: number
+  /** `null` khi bị ẩn theo vai trò (contract_incidents.cost_amount) */
+  costAmount?: number | null
   chargedTo?: ChargedTo
   replacementContractVehicle?: {
-    id: number
-    vehicle: { id: number; model: string; serialNumber: string }
+    id: string
+    vehicle: { id: string; model: string; serialNumber: string }
   }
   resolvedAt?: string
   createdAt: string
-  createdBy?: { id: number; fullName: string }
+  createdBy?: { id: string; fullName: string }
 }
 
 export type ExtractDocumentType =
@@ -394,7 +407,7 @@ export interface ExtractAiMetadata {
 export interface ExtractResponse<TFields> {
   success: true
   data: {
-    documentId: number
+    documentId: string
     docType: ExtractDocumentType
     fields: TFields
     extraction: ExtractMetadata
@@ -416,14 +429,14 @@ export interface ExtractedCustomerFields {
 }
 
 export interface ContractAutofillFields {
-  documentId: number
+  documentId: string
   contractNumber?: string
   startDate?: string
   siteAddress?: string
   depositAmount?: number
   customer: {
     status: 'matched' | 'new' | 'not_found'
-    customerId?: number
+    customerId?: string
     customerName?: string
     extracted?: ExtractedCustomerFields
   }
@@ -433,7 +446,7 @@ export interface ContractAutofillFields {
 
 /** Dòng AI đọc được: chỉ gồm dòng khớp danh mục dịch vụ, không có xe (người dùng tự gán) */
 export interface ExtractedLineItem {
-  serviceId: number
+  serviceId: string
   serviceName: string
   allowVehicle: boolean
   /** false → BE luôn trả duration null (kèm cảnh báo trong warnings) */
@@ -457,7 +470,7 @@ export interface ExtractedFileTotals {
 // Extract phụ lục: cùng phần dòng dịch vụ + fileTotals như extract hợp đồng (không còn addendumType).
 // Không có bảng giá → lineItems = []
 export interface AddendumAutofillFields {
-  documentId: number
+  documentId: string
   addendumNumber?: string
   startDate?: string
   content?: string
@@ -466,7 +479,7 @@ export interface AddendumAutofillFields {
 }
 
 export interface AcceptanceAutofillFields {
-  documentId: number
+  documentId: string
   recordNumber?: string
   subtotal?: number
   taxAmount?: number
@@ -477,7 +490,7 @@ export interface AcceptanceAutofillFields {
 }
 
 export interface InvoiceAutofillFields {
-  documentId: number
+  documentId: string
   invoiceSymbol?: string
   invoiceNumber?: string
   invoiceDate?: string
@@ -492,15 +505,15 @@ export interface InvoiceAutofillFields {
 
 export interface ContractSyncCustomer {
   status: 'same' | 'different' | 'not_found'
-  current?: { id: number; name: string }
+  current?: { id: string; name: string }
   fromFile?: ExtractedCustomerFields
   /** Chỉ có khi different và bên thuê trùng một khách khác trong hệ thống */
-  matchedCustomerId?: number
+  matchedCustomerId?: string
   matchedCustomerName?: string
 }
 
 export interface ContractSyncResult extends RecordSyncResult {
-  contractId: number
+  contractId: string
   customer: ContractSyncCustomer
   lineItems: SyncLine[]
   totals: SyncTotals

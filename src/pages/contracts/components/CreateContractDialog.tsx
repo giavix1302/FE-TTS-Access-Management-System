@@ -33,6 +33,7 @@ import {
 import { extractDocument, uploadDocument } from "@/api/documents.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 import { getApiError, getApiErrorMessage } from "@/utils/apiError";
@@ -61,7 +62,7 @@ const CONTRACT_ERROR_FIELDS: Readonly<Record<string, string>> = {
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 const contractSchema = z.object({
-  customer_id: z.number({ error: "Bắt buộc chọn khách hàng" }),
+  customer_id: z.string({ error: "Bắt buộc chọn khách hàng" }).min(1, "Bắt buộc chọn khách hàng"),
   contract_number: z.string().trim().max(100, "Tối đa 100 ký tự").optional(),
   start_date: z.string({ error: "Bắt buộc chọn ngày bắt đầu" }).min(1, "Bắt buộc chọn ngày bắt đầu"),
   // Không còn số ngày kế hoạch: ngày kết thúc BE tự tính từ số ngày làm của xe
@@ -84,7 +85,7 @@ export function CreateContractDialog({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
-  const [uploadedDoc, setUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null);
+  const [uploadedDoc, setUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0);
@@ -98,7 +99,7 @@ export function CreateContractDialog({
   const [extractWarnings, setExtractWarnings] = useState<string[]>([]);
   const [fileTotals, setFileTotals] = useState<ContractAutofillFields["fileTotals"] | null>(null);
 
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
   const canExtract = hasPermission("extract.use");
 
   const hasPreview = !!file;
@@ -381,6 +382,7 @@ export function CreateContractDialog({
 
               {/* ── Dịch vụ & xe ── mỗi dòng dịch vụ kèm xe của nó (dùng chung với form Thêm phụ lục) */}
               <DraftLineItems
+                hideTotal={isFieldHidden(HIDDEN_FIELDS.contracts.totals)}
                 lineItems={lineItems}
                 setLineItems={setLineItems}
                 lineErrors={lineErrors}

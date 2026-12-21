@@ -4,7 +4,8 @@ import { isAxiosError } from "axios";
 import { Clock, ExternalLink, Globe, User as UserIcon } from "lucide-react";
 import { getAuditLogDetail } from "@/api/audit-logs.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { formatDateTime } from "@/utils/format";
+import { formatDateTime, shortId } from "@/utils/format";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   EMPTY_VALUE,
@@ -151,7 +152,7 @@ function ChangeDetails({ log }: { log: AuditLogDetail }) {
 
 // ─── Body ─────────────────────────────────────────────────────────────────────
 
-function DetailBody({ logId }: { logId: number }) {
+function DetailBody({ logId }: { logId: string }) {
   const { data: log, isLoading, isError, error } = useQuery({
     queryKey: QUERY_KEYS.auditLogs.detail(logId),
     queryFn: () => getAuditLogDetail(logId),
@@ -195,7 +196,9 @@ function DetailBody({ logId }: { logId: number }) {
         </span>
         <span className="font-medium text-text-primary">
           {getAuditEntityLabel(log.entityType)}{" "}
-          <span className="font-mono text-text-secondary">#{log.entityId}</span>
+          <AppTooltip content={log.entityId}>
+            <span className="font-mono text-text-secondary">#{shortId(log.entityId)}</span>
+          </AppTooltip>
         </span>
         {rootLink && (
           <Link
@@ -203,7 +206,7 @@ function DetailBody({ logId }: { logId: number }) {
             className="flex cursor-pointer items-center gap-1 text-[length:var(--fs-sm)] text-primary hover:underline"
           >
             <ExternalLink size={12} />
-            {isRootSelf ? "Mở bản ghi" : `${getAuditEntityLabel(log.rootType!)} #${log.rootId}`}
+            {isRootSelf ? "Mở bản ghi" : `${getAuditEntityLabel(log.rootType!)} #${shortId(log.rootId)}`}
           </Link>
         )}
       </div>
@@ -233,7 +236,7 @@ function DetailBody({ logId }: { logId: number }) {
 // ─── Dialog ───────────────────────────────────────────────────────────────────
 
 interface AuditLogDetailDialogProps {
-  logId: number | null;
+  logId: string | null;
   onOpenChange: (open: boolean) => void;
 }
 

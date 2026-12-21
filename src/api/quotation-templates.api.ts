@@ -26,7 +26,7 @@ export const getTemplateVariables = (): Promise<ApiResponse<TemplateVariableCata
 export const getQuotationTemplates = (): Promise<ApiResponse<QuotationTemplate[]>> =>
   axiosInstance.get("/quotation-templates").then((r) => r.data);
 
-export const getQuotationTemplate = (id: number): Promise<ApiResponse<QuotationTemplate>> =>
+export const getQuotationTemplate = (id: string): Promise<ApiResponse<QuotationTemplate>> =>
   axiosInstance.get(`/quotation-templates/${id}`).then((r) => r.data);
 
 // 201. File sai → 400 TEMPLATE_INVALID với nhiều details[] cùng field "file"
@@ -37,18 +37,18 @@ export const createQuotationTemplate = (
 
 // Chỉ gửi field đã đổi. Thay file không đổi các file báo giá đã sinh
 export const updateQuotationTemplate = (
-  id: number,
+  id: string,
   input: QuotationTemplateInput,
 ): Promise<ApiResponse<QuotationTemplate>> =>
   axiosInstance.put(`/quotation-templates/${id}`, toFormData(input)).then((r) => r.data);
 
 // Xóa mềm, 204
-export const deleteQuotationTemplate = (id: number): Promise<void> =>
+export const deleteQuotationTemplate = (id: string): Promise<void> =>
   axiosInstance.delete(`/quotation-templates/${id}`).then(() => undefined);
 
 // File xem thử với dữ liệu mẫu (file tạm, BE tự dọn) — sinh file mất vài giây
 export const previewQuotationTemplate = (
-  id: number,
+  id: string,
   customerType: QuotationCustomerType,
 ): Promise<QuotationDocument> =>
   axiosInstance

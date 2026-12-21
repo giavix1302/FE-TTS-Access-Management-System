@@ -11,6 +11,7 @@ import { removeContractVehicle, deleteLineItem, getIncidents } from "@/api/contr
 import { getVehicleStatusBadge } from "@/constants/vehicleStatus";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { getContractLockedReason, isContractOpen } from "@/constants/contractStatus";
+import { useContractScope } from "@/hooks/useDataScope";
 import { usePermission } from "@/hooks/usePermission";
 import { cn } from "@/lib/utils";
 import { getApiError } from "@/utils/apiError";
@@ -21,7 +22,8 @@ import {
   splitLinesByAddendum,
   type LineView,
 } from "@/utils/contractLines";
-import { formatCurrency, formatDate, toDateOnly } from "@/utils/format";
+import { formatCurrency, formatDate, formatMoney, toDateOnly } from "@/utils/format";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { LineItemDialog } from "@/pages/contracts/components/LineItemDialog";
 import { AssignVehicleDialog } from "@/pages/contracts/components/AssignVehicleDialog";
@@ -43,6 +45,8 @@ interface DeploymentSegmentProps {
   canWrite: boolean;
   /** HĐ đã đóng → lý do khóa (nút mờ + tooltip); HĐ còn mở → undefined */
   lockedReason?: string;
+  /** HĐ nằm ngoài phạm vi contracts.update → khóa luôn nút sửa (kể cả ghi chú) */
+  scopeLockedReason?: string;
   /** Có sự cố replacement nhưng chưa có xe thay */
   awaiting: boolean;
   onEdit: () => void;
@@ -76,6 +80,7 @@ function DeploymentSegment({
   canEdit,
   canWrite,
   lockedReason,
+  scopeLockedReason,
   awaiting,
   onEdit,
   onRemove,
@@ -147,8 +152,15 @@ function DeploymentSegment({
 
             <div className="flex shrink-0 items-center gap-0.5">
               {canEdit && (
-                <AppTooltip content={editLabel}>
-                  <Button variant="ghost" size="sm" onClick={onEdit} className={ICON_BTN} aria-label={editLabel}>
+                <AppTooltip content={scopeLockedReason ?? editLabel}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={!!scopeLockedReason}
+                    onClick={onEdit}
+                    className={ICON_BTN}
+                    aria-label={editLabel}
+                  >
                     <Pencil size={14} />
                   </Button>
                 </AppTooltip>
@@ -282,6 +294,8 @@ interface LineBlockProps {
   canAssign: boolean;
   /** HĐ đã đóng → lý do khóa; còn mở → undefined */
   lockedReason?: string;
+  /** HĐ ngoài phạm vi contracts.update → khóa cả nút sửa lần giao */
+  scopeLockedReason?: string;
   onEditLine: () => void;
   onDeleteLine: () => void;
   onAssign: () => void;
@@ -289,7 +303,7 @@ interface LineBlockProps {
   onRemoveCv: (cv: ContractVehicle) => void;
   onReplaceCv: (cv: ContractVehicle) => void;
   /** Id các lần giao đã có sự cố replacement */
-  replacementIncidentCvIds: Set<number>;
+  replacementIncidentCvIds: Set<string>;
 }
 
 function LineBlock({
@@ -299,6 +313,7 @@ function LineBlock({
   canWriteLines,
   canAssign,
   lockedReason,
+  scopeLockedReason,
   onEditLine,
   onDeleteLine,
   onAssign,
@@ -307,6 +322,9 @@ function LineBlock({
   onReplaceCv,
   replacementIncidentCvIds,
 }: LineBlockProps) {
+  const { isFieldHidden } = usePermission();
+  const unitPriceHidden = isFieldHidden(HIDDEN_FIELDS.lineItems.unitPrice);
+  const lineTotalHidden = isFieldHidden(HIDDEN_FIELDS.lineItems.lineTotal);
   const hasVehicles = line.deployments.length > 0;
   const deleteBlockedReason =
     lockedReason ??
@@ -325,7 +343,7 @@ function LineBlock({
   // Gốc = lần giao không thay cho ai (hoặc xe bị thay không thuộc dòng này — phòng dữ liệu lạ).
   const chains = useMemo(() => {
     const ids = new Set(line.deployments.map((d) => d.id));
-    const replacementOf = new Map<number, ContractVehicle>();
+    const replacementOf = new Map<string, ContractVehicle>();
     for (const d of line.deployments) {
       if (d.replacesContractVehicleId != null && ids.has(d.replacesContractVehicleId)) {
         replacementOf.set(d.replacesContractVehicleId, d);
@@ -353,6 +371,7 @@ function LineBlock({
       canEdit={canEdit}
       canWrite={canWriteLines}
       lockedReason={lockedReason}
+      scopeLockedReason={scopeLockedReason}
       awaiting={awaitingIds.has(cv.id)}
       onEdit={() => onEditCv(cv)}
       onRemove={() => onRemoveCv(cv)}
@@ -368,7 +387,7 @@ function LineBlock({
           <p className="text-[length:var(--fs-base)] font-medium text-text-primary">
             {index + 1}. {line.service.name} <span className="font-normal text-text-secondary">({line.unit})</span>
           </p>
-          <p className="mt-0.5 text-[length:var(--fs-sm)] text-text-secondary">{formatLineCalculation(line)}</p>
+          <p className="mt-0.5 text-[length:var(--fs-sm)] text-text-secondary">{formatLineCalculation(line, unitPriceHidden)}</p>
           {line.note && (
             <p className="mt-0.5 whitespace-pre-line text-[length:var(--fs-sm)] text-text-secondary">
               <span className="font-medium not-italic">Mô tả:</span> <span className="italic">{line.note}</span>
@@ -376,9 +395,12 @@ function LineBlock({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:flex-col sm:items-end">
-          <span className="text-[length:var(--fs-base)] font-semibold text-text-primary">
-            {formatCurrency(line.lineTotal)}
-          </span>
+          {/* Thành tiền bị ẩn theo vai trò (null) → "******", không hiểu thành 0 ₫ */}
+          {(lineTotalHidden || line.lineTotal != null) && (
+            <span className="text-[length:var(--fs-base)] font-semibold text-text-primary">
+              {lineTotalHidden ? HIDDEN_VALUE_MASK : formatMoney(line.lineTotal)}
+            </span>
+          )}
           {canWriteLines && (
             <div className="flex items-center gap-0.5">
               <AppTooltip content={lockedReason ?? "Sửa đơn giá / số lượng / ghi chú"}>
@@ -462,68 +484,88 @@ function LineBlock({
   );
 }
 
-function TotalsFooter({
-  label,
-  subtotal,
-  taxAmount,
-  totalAmount,
-}: {
+// Tiền HĐ / phụ lục là `null` khi bị ẩn theo vai trò (contracts.totals / contract_addendums.totals) → `hidden` = true:
+// cả 3 dòng hiện "******". Không bị ẩn mà null cả 3 (dữ liệu thiếu) thì nơi gọi không render khối tổng (hasTotals)
+interface TotalsProps {
   label: string;
-  subtotal: number;
-  taxAmount: number;
-  totalAmount: number;
-}) {
+  subtotal?: number | null;
+  taxAmount?: number | null;
+  totalAmount?: number | null;
+  hidden?: boolean;
+}
+
+const hasTotals = (t: Omit<TotalsProps, "label">) =>
+  !!t.hidden || t.subtotal != null || t.taxAmount != null || t.totalAmount != null;
+
+// Số tiền của khối tổng: bị ẩn → "******", null → undefined (bỏ dòng)
+const moneyOrMask = (value: number | null | undefined, hidden?: boolean): string | undefined =>
+  hidden ? HIDDEN_VALUE_MASK : value != null ? formatCurrency(value) : undefined;
+
+function TotalsFooter({ label, subtotal: subtotalRaw, taxAmount: taxRaw, totalAmount: totalRaw, hidden }: TotalsProps) {
+  const subtotal = moneyOrMask(subtotalRaw, hidden);
+  const taxAmount = moneyOrMask(taxRaw, hidden);
+  const totalAmount = moneyOrMask(totalRaw, hidden);
   return (
     <div className="space-y-1.5 border-t-2 border-primary/20 bg-primary-light px-5 py-3">
-      <div className="flex justify-between text-[length:var(--fs-sm)] text-text-secondary">
-        <span>Cộng tiền hàng</span>
-        <span className="font-medium text-text-primary">{formatCurrency(subtotal)}</span>
-      </div>
-      <div className="flex justify-between text-[length:var(--fs-sm)] text-text-secondary">
-        <span>VAT</span>
-        <span className="font-medium text-text-primary">{formatCurrency(taxAmount)}</span>
-      </div>
-      <div className="flex justify-between border-t border-primary/20 pt-1.5">
-        <span className="text-[length:var(--fs-base)] font-semibold text-text-primary">{label}</span>
-        <span className="text-[length:var(--fs-title)] font-bold text-primary">{formatCurrency(totalAmount)}</span>
-      </div>
+      {subtotal != null && (
+        <div className="flex justify-between text-[length:var(--fs-sm)] text-text-secondary">
+          <span>Cộng tiền hàng</span>
+          <span className="font-medium text-text-primary">{subtotal}</span>
+        </div>
+      )}
+      {taxAmount != null && (
+        <div className="flex justify-between text-[length:var(--fs-sm)] text-text-secondary">
+          <span>VAT</span>
+          <span className="font-medium text-text-primary">{taxAmount}</span>
+        </div>
+      )}
+      {totalAmount != null && (
+        <div
+          className={cn(
+            "flex justify-between",
+            (subtotal != null || taxAmount != null) && "border-t border-primary/20 pt-1.5",
+          )}
+        >
+          <span className="text-[length:var(--fs-base)] font-semibold text-text-primary">{label}</span>
+          <span className="text-[length:var(--fs-title)] font-bold text-primary">{totalAmount}</span>
+        </div>
+      )}
     </div>
   );
 }
 
 // Panel "Tổng giá trị" ở cột phải của card phụ lục (layout 2 cột). Header cùng chiều cao với header "Dịch vụ & xe"
 // bên trái để 2 đường kẻ ngang thẳng hàng. Tiền do BE tính — không cộng lại ở FE.
-function TotalsAside({
-  label,
-  subtotal,
-  taxAmount,
-  totalAmount,
-}: {
-  label: string;
-  subtotal: number;
-  taxAmount: number;
-  totalAmount: number;
-}) {
+function TotalsAside({ label, subtotal: subtotalRaw, taxAmount: taxRaw, totalAmount: totalRaw, hidden }: TotalsProps) {
+  const subtotal = moneyOrMask(subtotalRaw, hidden);
+  const taxAmount = moneyOrMask(taxRaw, hidden);
+  const totalAmount = moneyOrMask(totalRaw, hidden);
   return (
     <aside className="border-t border-border bg-primary-light/40 lg:border-l lg:border-t-0">
       <div className="flex h-14 items-center border-b border-border px-5">
         <span className="font-medium text-text-primary">Tổng giá trị</span>
       </div>
       <div className="space-y-1.5 px-5 py-4">
-        <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
-          <span>Cộng tiền hàng</span>
-          <span className="font-medium tabular-nums text-text-primary">{formatCurrency(subtotal)}</span>
-        </div>
-        <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
-          <span>VAT</span>
-          <span className="font-medium tabular-nums text-text-primary">{formatCurrency(taxAmount)}</span>
-        </div>
-        <div className="mt-1 border-t border-primary/20 pt-3">
-          <p className="text-[length:var(--fs-sm)] font-semibold text-text-primary">{label}</p>
-          <p className="mt-0.5 text-right text-[length:var(--fs-title)] font-bold tabular-nums text-primary">
-            {formatCurrency(totalAmount)}
-          </p>
-        </div>
+        {subtotal != null && (
+          <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
+            <span>Cộng tiền hàng</span>
+            <span className="font-medium tabular-nums text-text-primary">{subtotal}</span>
+          </div>
+        )}
+        {taxAmount != null && (
+          <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
+            <span>VAT</span>
+            <span className="font-medium tabular-nums text-text-primary">{taxAmount}</span>
+          </div>
+        )}
+        {totalAmount != null && (
+          <div className={cn((subtotal != null || taxAmount != null) && "mt-1 border-t border-primary/20 pt-3")}>
+            <p className="text-[length:var(--fs-sm)] font-semibold text-text-primary">{label}</p>
+            <p className="mt-0.5 text-right text-[length:var(--fs-title)] font-bold tabular-nums text-primary">
+              {totalAmount}
+            </p>
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -531,7 +573,7 @@ function TotalsAside({
 
 interface ServiceLinesSectionProps {
   contract: ContractDetail;
-  contractId: number;
+  contractId: string;
   /** contracts.update */
   canEdit: boolean;
   /** true = card 2 cột (lg+): trái Dịch vụ & xe, phải panel Tổng giá trị; dưới lg xếp chồng. Mặc định: tổng nằm cuối khối */
@@ -554,12 +596,14 @@ export function ServiceLinesSection({
   onGoToIncidents,
 }: ServiceLinesSectionProps) {
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
 
   // Tên "isActive" giữ nguyên: nghĩa là HĐ còn mở (active hoặc chưa bắt đầu), thao tác như nhau
   const isActive = isContractOpen(contract.status);
   // Quy ước: quyền quyết định HIỆN nút; HĐ đã đóng chỉ làm nút mờ + tooltip lý do (lockedReason)
-  const lockedReason = getContractLockedReason(contract.status);
+  // HĐ đã đóng nằm ngoài phạm vi contracts.update (docs-05122026) → lý do phạm vi được ưu tiên
+  const { updateScopeReason } = useContractScope(contract);
+  const lockedReason = getContractLockedReason(contract.status, updateScopeReason);
   const canWriteLines = canEdit;
   // Thêm dòng cần CẢ contracts.update lẫn service_catalog.view (lấy danh sách để chọn)
   const canAddService = canEdit && hasPermission("service_catalog.view");
@@ -597,13 +641,15 @@ export function ServiceLinesSection({
   }, [contract.lineItems, contract.vehicles, addendumId]);
   // Tiền do BE tính: HĐ gốc chỉ cộng dòng gốc, phụ lục tự tính từ dòng của nó
   const totals = addendum ?? contract;
+  // Tiền HĐ gốc theo key contracts.totals, tiền phụ lục theo contract_addendums.totals
+  const totalsHidden = isFieldHidden(addendum ? HIDDEN_FIELDS.addendums.totals : HIDDEN_FIELDS.contracts.totals);
 
   const unreturned = contract.vehicles.filter((v) => !v.returnDate);
 
   const syncContract = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
 
   const deleteLineMutation = useMutation({
-    mutationFn: (itemId: number) => deleteLineItem(contractId, itemId),
+    mutationFn: (itemId: string) => deleteLineItem(contractId, itemId),
     onSuccess: () => {
       syncContract();
       toast.success("Đã xóa dòng dịch vụ");
@@ -620,7 +666,7 @@ export function ServiceLinesSection({
   });
 
   const removeVehicleMutation = useMutation({
-    mutationFn: (cvId: number) => removeContractVehicle(contractId, cvId),
+    mutationFn: (cvId: string) => removeContractVehicle(contractId, cvId),
     onSuccess: () => {
       syncContract();
       toast.success("Đã gỡ xe khỏi dòng dịch vụ");
@@ -663,6 +709,7 @@ export function ServiceLinesSection({
           canWriteLines={canWriteLines}
           canAssign={canAssign}
           lockedReason={lockedReason}
+          scopeLockedReason={updateScopeReason}
           onEditLine={() => openEditLine(line)}
           onDeleteLine={() => setDeletingLine(line)}
           onAssign={() => setAssigningLine(line)}
@@ -679,7 +726,9 @@ export function ServiceLinesSection({
   );
 
   // Layout 2 cột chỉ khi có dòng (chưa có dòng thì không có tổng để hiện)
-  const split = !!totalsAside && baseLines.length > 0;
+  // Tiền bị ẩn hết theo vai trò → không có khối tổng, card phụ lục cũng không chia 2 cột
+  const showTotals = hasTotals({ ...totals, hidden: totalsHidden });
+  const split = !!totalsAside && baseLines.length > 0 && showTotals;
 
   return (
     <>
@@ -717,8 +766,10 @@ export function ServiceLinesSection({
             <div className="flex gap-2 border-b border-border bg-warning-light px-5 py-2.5 text-[length:var(--fs-sm)] text-warning">
               <Info size={14} className="mt-0.5 shrink-0" />
               <p>
-                Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được ngày xuất
-                bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe.
+                {updateScopeReason
+                  ? `${updateScopeReason}: không sửa được dòng dịch vụ, xe hay ghi chú của lần giao xe.`
+                  : "Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được " +
+                    "ngày xuất bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe."}
                 {unreturned.length > 0 &&
                   ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
               </p>
@@ -768,12 +819,13 @@ export function ServiceLinesSection({
             <>
               {renderLines(baseLines)}
               {/* Tổng tiền do BE tính — không cộng lại ở FE */}
-              {!split && (
+              {!split && showTotals && (
                 <TotalsFooter
                   label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
                   subtotal={totals.subtotal}
                   taxAmount={totals.taxAmount}
                   totalAmount={totals.totalAmount}
+                  hidden={totalsHidden}
                 />
               )}
             </>
@@ -786,6 +838,7 @@ export function ServiceLinesSection({
             subtotal={totals.subtotal}
             taxAmount={totals.taxAmount}
             totalAmount={totals.totalAmount}
+            hidden={totalsHidden}
           />
         )}
       </div>

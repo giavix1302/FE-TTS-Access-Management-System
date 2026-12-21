@@ -24,13 +24,14 @@ export interface SyncField {
 export type SyncLineField = "unit" | "quantity" | "duration" | "unitPrice";
 
 export interface SyncLineSnapshot {
-  serviceId: number;
+  serviceId: string;
   serviceName: string;
   unit: string;
   quantity?: number;
   duration?: number;
-  unitPrice?: number;
-  lineTotal?: number;
+  /** `null` khi bị ẩn theo vai trò (contract_line_items.*) */
+  unitPrice?: number | null;
+  lineTotal?: number | null;
   /** Mô tả hạng mục trong file — không đem so sánh */
   note?: string;
 }
@@ -41,7 +42,7 @@ export interface SyncLine {
   /** Chỉ có ở unchanged / changed — độ chắc chắn khi ghép dòng file với dòng hệ thống */
   matchedBy?: "exact" | "service" | "unit_price" | "order";
   /** Không có ở added */
-  lineItemId?: number;
+  lineItemId?: string;
   /** Không có ở added */
   current?: SyncLineSnapshot;
   /** Không có ở removed */
@@ -54,7 +55,8 @@ export interface SyncLine {
 }
 
 export interface SyncTotals {
-  current: { subtotal: number; taxAmount: number; totalAmount: number };
+  /** Tiền bị ẩn theo vai trò (contracts.totals) thì `null` */
+  current: { subtotal?: number | null; taxAmount?: number | null; totalAmount?: number | null };
   fromFile?: ExtractedFileTotals;
   /** Áp dụng MỌI mục applicable — không đổi theo checkbox, FE tự tính theo lựa chọn */
   afterApply?: { subtotal: number; taxAmount: number; totalAmount: number };
@@ -63,7 +65,7 @@ export interface SyncTotals {
 }
 
 export interface RecordSyncResult {
-  documentId: number;
+  documentId: string;
   /** false = file chưa gắn vào bản ghi → khi áp dụng phải gửi documentId trong PUT, kể cả không tick field nào */
   isCurrentDocument: boolean;
   /** false: HĐ / phụ lục của HĐ đã đóng → chỉ xem */

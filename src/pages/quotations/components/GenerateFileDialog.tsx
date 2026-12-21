@@ -59,7 +59,7 @@ export function GenerateFileDialog({ open, onOpenChange, quotation, onGenerated 
   const oldTemplateDeleted = !!quotation.template?.isDeleted;
 
   const mutation = useMutation({
-    mutationFn: (templateId: number) => generateQuotationFile(quotation.id, templateId),
+    mutationFn: (templateId: string) => generateQuotationFile(quotation.id, templateId),
     onSuccess: (res) => {
       if (res?.data) queryClient.setQueryData(QUERY_KEYS.quotations.detail(quotation.id), res);
       else queryClient.invalidateQueries({ queryKey: QUERY_KEYS.quotations.detail(quotation.id) });
@@ -162,7 +162,7 @@ export function GenerateFileDialog({ open, onOpenChange, quotation, onGenerated 
           <Button
             type="button"
             disabled={!selectedValid || mutation.isPending}
-            onClick={() => mutation.mutate(Number(selected))}
+            onClick={() => mutation.mutate(selected)}
             className="cursor-pointer"
           >
             {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}

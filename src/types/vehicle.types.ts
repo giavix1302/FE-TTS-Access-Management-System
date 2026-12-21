@@ -20,7 +20,7 @@ export interface PageMeta {
 // Hợp đồng của lần giao chưa trả. Không có field này KHÔNG có nghĩa là xe rảnh:
 // người dùng thiếu quyền contracts.view cũng không nhận được.
 export interface VehicleCurrentContract {
-  id: number;
+  id: string;
   contractNumber?: string | null;
   // Dữ liệu cũ có thể là completed / cancelled
   status: "not_started" | "active" | "completed" | "cancelled";
@@ -30,12 +30,12 @@ export interface VehicleCurrentContract {
 
 // GET /vehicles — item danh sách
 export interface VehicleListItem {
-  id: number;
+  id: string;
   serialNumber: string;
   model: string;
   manufacturer: string;
-  manufactureYear: number;
-  engineType: EngineType;
+  manufactureYear?: number;
+  engineType?: EngineType;
   /** Xe cũ chưa có loại → không có field */
   vehicleType?: VehicleType | null;
   status: VehicleStatus;
@@ -65,7 +65,7 @@ export interface VehicleListParams {
    *  VEHICLE_ALREADY_IN_CONTRACT). BE lọc trước khi phân trang → meta đúng. Không dùng thì bỏ key, đừng gửi false */
   assignable?: boolean;
   /** Loại các xe đã chọn ở dòng khác trong cùng form. Tối đa 200 id; `getVehicles` tự nối thành "1,2,3" */
-  exclude_ids?: number[];
+  exclude_ids?: string[];
   page?: number;
   page_size?: number;
 }
@@ -89,8 +89,9 @@ export interface VehicleDetail extends VehicleListItem {
 export interface VehicleUpsertBody {
   model: string;
   manufacturer: string;
-  manufactureYear: number;
-  engineType: EngineType;
+  /** Bắt buộc khi tạo (CreateVehicleBody). Sửa: không gửi = giữ; bị ẩn thì không được gửi */
+  manufactureYear?: number;
+  engineType?: EngineType;
   // POST bắt buộc; PUT không gửi = giữ loại cũ
   vehicleType?: VehicleType;
   // PUT sửa từng phần: không gửi / null = giữ giá trị cũ. Số / ngày đã có KHÔNG xóa về trống được
@@ -131,6 +132,8 @@ export interface VehicleAutofillFields {
 }
 
 export interface CreateVehicleBody extends VehicleUpsertBody {
+  manufactureYear: number;
+  engineType: EngineType;
   serialNumber: string;
   vehicleType: VehicleType;
 }
@@ -142,12 +145,12 @@ export interface VehicleLocation {
 }
 
 export interface VehicleStatusLog {
-  id: number;
+  id: string;
   fromStatus: VehicleStatus;
   toStatus: VehicleStatus;
   reason?: string | null;
   changedAt: string;
-  changedBy: number;
+  changedBy: string;
   changedByName: string;
 }
 
@@ -159,7 +162,7 @@ export interface VehicleStatusLogsResponse {
 
 // File private (bảo hiểm / kiểm định) — sasUrl hết hạn ~1 giờ
 export interface VehicleDocumentRef {
-  id: number;
+  id: string;
   docType: string;
   fileName: string;
   mimeType: string;
@@ -171,14 +174,14 @@ export interface VehicleDocumentRef {
 }
 
 export interface InsuranceRecord {
-  id: number;
+  id: string;
   insuranceNumber?: string | null;
   provider?: string | null;
   issueDate?: string | null; // yyyy-MM-dd
   expiryDate: string; // yyyy-MM-dd
   document?: VehicleDocumentRef | null;
   createdAt: string;
-  createdById?: number | null;
+  createdById?: string | null;
   createdByName?: string | null;
 }
 
@@ -187,18 +190,18 @@ export interface CreateInsuranceBody {
   provider?: string;
   issueDate?: string;
   expiryDate: string;
-  documentId?: number;
+  documentId?: string;
 }
 
 export interface InspectionRecord {
-  id: number;
+  id: string;
   inspectionNumber?: string | null;
   inspectionDate?: string | null; // yyyy-MM-dd
   expiryDate: string; // yyyy-MM-dd
   result?: InspectionResult | null;
   document?: VehicleDocumentRef | null;
   createdAt: string;
-  createdById?: number | null;
+  createdById?: string | null;
   createdByName?: string | null;
 }
 
@@ -207,7 +210,7 @@ export interface CreateInspectionBody {
   inspectionDate?: string;
   expiryDate: string;
   result?: InspectionResult;
-  documentId?: number;
+  documentId?: string;
 }
 
 /** PUT sửa từng phần: không gửi / null = giữ; "" xóa số bảo hiểm / nhà cung cấp; ngày chỉ đổi, không xóa */
@@ -218,7 +221,7 @@ export type UpdateInspectionBody = Partial<CreateInspectionBody>;
 
 // Ảnh xe ở vùng public — sasUrl cố định, không hết hạn
 export interface VehicleImage {
-  id: number;
+  id: string;
   fileName: string;
   sasUrl: string;
   sasExpiresAt: string;
@@ -227,19 +230,19 @@ export interface VehicleImage {
 }
 
 export interface VehicleImagesData {
-  primaryImageId?: number | null;
+  primaryImageId?: string | null;
   images: VehicleImage[];
   total: number;
   remainingSlots: number;
 }
 
 export interface VehicleProfile {
-  id: number;
+  id: string;
   fileName: string;
   sasUrl: string;
   sasExpiresAt: string;
   fileSizeKb: number;
   uploadedAt: string;
-  uploadedById?: number | null;
+  uploadedById?: string | null;
   uploadedByName?: string | null;
 }

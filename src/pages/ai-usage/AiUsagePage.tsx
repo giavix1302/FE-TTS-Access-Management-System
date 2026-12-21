@@ -7,7 +7,7 @@ import { getAiUsage } from "@/api/ai-usage.api";
 import { getUsers } from "@/api/users.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { getApiErrorMessage, getApiErrorStatus } from "@/utils/apiError";
-import { formatNumber, todayInVietnam } from "@/utils/format";
+import { formatNumber, shortId, todayInVietnam } from "@/utils/format";
 import { AI_USAGE_PRESETS, countDaysInclusive } from "@/utils/aiUsage";
 import { AI_USAGE_MAX_DAYS, getAiPurposeLabel } from "@/constants/aiUsage";
 import type { AiUsageCounters } from "@/types/aiUsage.types";
@@ -99,7 +99,7 @@ export default function AiUsagePage() {
     from,
     to,
     model: debouncedModel || undefined,
-    userId: userId ? Number(userId) : undefined,
+    userId: userId || undefined,
   };
 
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
@@ -321,7 +321,7 @@ export default function AiUsagePage() {
                 rows={toRows(data.users, (u, i) => ({
                   // Dòng không có userId = lần gọi không gắn với người dùng nào
                   key: u.userId != null ? `u-${u.userId}` : `system-${i}`,
-                  label: u.fullName || (u.userId != null ? `Người dùng #${u.userId}` : "Hệ thống"),
+                  label: u.fullName || (u.userId != null ? `Người dùng #${shortId(u.userId)}` : "Hệ thống"),
                   muted: u.userId == null,
                 }))}
               />

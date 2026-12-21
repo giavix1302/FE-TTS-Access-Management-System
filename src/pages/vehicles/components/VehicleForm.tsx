@@ -18,6 +18,8 @@ import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { VEHICLE_TYPE_OPTIONS } from "@/constants/vehicleType";
 import { todayInVietnam } from "@/utils/format";
+import { HiddenFieldNote } from "@/components/shared/HiddenFieldNote";
+import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import {
   getCurrentPosition,
   type VehicleFormApi,
@@ -216,6 +218,7 @@ export function VehicleFormFields({
             placeholder="VD: Công ty TTS"
             className="border-border"
           />
+          {mode === "edit" && <HiddenFieldNote field={HIDDEN_FIELDS.vehicles.ownerName} />}
         </Field>
         <Field label="Ngày mua" error={errors.purchaseDate?.message}>
           <Controller
@@ -244,6 +247,7 @@ export function VehicleFormFields({
               />
             )}
           />
+          {mode === "edit" && <HiddenFieldNote field={HIDDEN_FIELDS.vehicles.purchasePrice} />}
         </Field>
       </div>
 

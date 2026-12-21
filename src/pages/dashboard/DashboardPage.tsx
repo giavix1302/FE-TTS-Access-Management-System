@@ -25,6 +25,8 @@ import {
 } from "@/api/dashboard.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { formatDate } from "@/utils/format";
+import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 
 // ─── Types (camelCase — khớp BE JsonNamingPolicy.CamelCase) ──────────────────
 
@@ -35,30 +37,32 @@ interface DashboardSummary {
   contractsActive: { count: number; notStartedCount?: number };
   /** Số HĐ active đã quá endDate (tập con của contractsActive.count) */
   contractsExpired?: { count: number };
-  revenueThisMonth: { amount: number; month: string };
-  uninvoicedDebt: { amount: number };
+  // amount là `null` khi tiền HĐ bị ẩn theo vai trò (contracts.totals, docs-12122026-hidden-fields-totals-null)
+  revenueThisMonth: { amount?: number | null; month: string };
+  uninvoicedDebt: { amount?: number | null };
 }
 
+// amount là `null` khi tiền HĐ bị ẩn theo vai trò — đừng vẽ thành 0
 interface RevenueByMonth {
   month: string;
-  amount: number;
+  amount?: number | null;
 }
 interface TopCustomer {
-  customer: { id: number; displayName: string };
-  amount: number;
+  customer: { id: string; displayName: string };
+  amount?: number | null;
 }
 
 interface ExpiringDocument {
-  vehicle: { id: number; model: string; serialNumber: string };
+  vehicle: { id: string; model: string; serialNumber: string };
   documentType: "insurance" | "inspection";
   expiryDate: string;
   daysRemaining: number;
 }
 
 interface ExpiringContract {
-  id: number;
+  id: string;
   contractNumber: string | null;
-  customer: { id: number; displayName: string };
+  customer: { id: string; displayName: string };
   endDate: string;
   daysRemaining: number;
   status: string;
@@ -76,7 +80,8 @@ interface DashboardAlerts {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function formatCurrency(amount: number): string {
+function formatCurrency(amount?: number | null): string {
+  if (amount == null) return "—";
   if (amount >= 1_000_000) {
     const m = amount / 1_000_000;
     return `${Number.isInteger(m) ? m : m.toFixed(1)} triệu ₫`;
@@ -84,7 +89,8 @@ function formatCurrency(amount: number): string {
   return amount.toLocaleString("vi-VN") + "₫";
 }
 
-function formatCurrencyFull(amount: number): string {
+function formatCurrencyFull(amount?: number | null): string {
+  if (amount == null) return "—";
   return amount.toLocaleString("vi-VN") + "₫";
 }
 
@@ -153,6 +159,10 @@ function RevenueTooltip({
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  // Tiền HĐ bị ẩn theo vai trò (contracts.totals) → MỌI số tiền của dashboard (thẻ doanh thu, công nợ, top khách hàng)
+  // hiện "******", 2 biểu đồ thay bằng khung "******" (BE trả `amount: null`, đừng vẽ thành 0)
+  const { isFieldHidden } = usePermission();
+  const hideMoney = isFieldHidden(HIDDEN_FIELDS.contracts.totals);
 
   const now = new Date();
   const subtitleMonth = `${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
@@ -184,7 +194,7 @@ export default function DashboardPage() {
   const topCustomers = charts?.topCustomersByRevenue ?? [];
   const maxCustomerAmount =
     topCustomers.length > 0
-      ? Math.max(...topCustomers.map((c) => c.amount))
+      ? Math.max(1, ...topCustomers.map((c) => c.amount ?? 0))
       : 1;
 
   return (
@@ -192,7 +202,7 @@ export default function DashboardPage() {
       {/* Page title */}
       <div>
         <h1 className="text-[length:var(--fs-heading)] font-semibold text-text-primary leading-tight">
-          Dashboard
+          Tổng quan
         </h1>
         <p className="text-[length:var(--fs-nav)] text-text-secondary mt-1">
           Tổng quan hệ thống — Tháng {subtitleMonth}
@@ -200,7 +210,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Section 1: Summary Cards ── */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:gap-4 lg:grid-cols-4">
         {summaryQuery.isLoading ? (
           Array.from({ length: 4 }).map((_, i) => (
             <SummaryCardSkeleton key={i} />
@@ -265,9 +275,11 @@ export default function DashboardPage() {
                 <Banknote className="h-4 w-4 lg:h-5 lg:w-5 text-success shrink-0" />
               </div>
               <p className="text-[length:var(--fs-display)] font-bold text-success leading-none">
-                {summary
-                  ? formatCurrency(summary.revenueThisMonth.amount)
-                  : "—"}
+                {hideMoney
+                  ? HIDDEN_VALUE_MASK
+                  : summary?.revenueThisMonth.amount != null
+                    ? formatCurrency(summary.revenueThisMonth.amount)
+                    : "—"}
               </p>
               <p className="text-[length:var(--fs-sm)] text-text-secondary">
                 {summary?.revenueThisMonth.month
@@ -289,12 +301,16 @@ export default function DashboardPage() {
               </div>
               <p
                 className={`text-[length:var(--fs-display)] font-bold leading-none ${
-                  (summary?.uninvoicedDebt.amount ?? 0) > 0
+                  !hideMoney && (summary?.uninvoicedDebt.amount ?? 0) > 0
                     ? "text-error"
                     : "text-text-primary"
                 }`}
               >
-                {summary ? formatCurrency(summary.uninvoicedDebt.amount) : "—"}
+                {hideMoney
+                  ? HIDDEN_VALUE_MASK
+                  : summary?.uninvoicedDebt.amount != null
+                    ? formatCurrency(summary.uninvoicedDebt.amount)
+                    : "—"}
               </p>
               <p className="text-[length:var(--fs-sm)] text-text-secondary">
                 Chưa xuất hoá đơn
@@ -304,14 +320,18 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* ── Section 2: Charts ── */}
+      {/* ── Section 2: Charts — cả 2 biểu đồ đều là tiền → hiện "******" khi tiền bị ẩn ── */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
         {/* Chart trái — Bar chart doanh thu 12 tháng */}
         <div className="bg-bg-card rounded-lg border border-border shadow-card p-[var(--sp-card)]">
           <p className="mb-3 border-b border-border pb-3 text-[length:var(--fs-nav)] font-semibold text-text-primary">
             Doanh thu 12 tháng gần nhất
           </p>
-          {chartsQuery.isLoading ? (
+          {hideMoney ? (
+            <div className="flex h-[220px] items-center justify-center text-[length:var(--fs-display)] font-bold tracking-widest text-text-secondary">
+              {HIDDEN_VALUE_MASK}
+            </div>
+          ) : chartsQuery.isLoading ? (
             <Skeleton className="h-[220px] w-full rounded-md" />
           ) : (
             <ResponsiveContainer width="100%" height={220}>
@@ -378,7 +398,7 @@ export default function DashboardPage() {
           ) : (
             <div className="flex flex-col gap-3 pt-1">
               {topCustomers.map((item, idx) => {
-                const pct = Math.round((item.amount / maxCustomerAmount) * 100);
+                const pct = hideMoney ? 0 : Math.round(((item.amount ?? 0) / maxCustomerAmount) * 100);
                 return (
                   <div key={item.customer.id} className="flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
@@ -389,7 +409,7 @@ export default function DashboardPage() {
                         {item.customer.displayName}
                       </span>
                       <span className="text-[length:var(--fs-body)] font-semibold text-success shrink-0">
-                        {formatCurrency(item.amount)}
+                        {hideMoney ? HIDDEN_VALUE_MASK : formatCurrency(item.amount)}
                       </span>
                     </div>
                     <div className="h-[8px] w-full rounded-full bg-success-light overflow-hidden">

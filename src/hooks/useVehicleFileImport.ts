@@ -39,7 +39,7 @@ export function useVehicleFileImport(
   const canImport = useCanImportVehicleFile();
 
   const [file, setFile] = useState<File | null>(null);
-  const [uploadedDoc, setUploadedDoc] = useState<{ id: number; sasUrl: string } | null>(null);
+  const [uploadedDoc, setUploadedDoc] = useState<{ id: string; sasUrl: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [unavailable, setUnavailable] = useState(false);

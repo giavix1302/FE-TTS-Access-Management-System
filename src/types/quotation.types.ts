@@ -9,7 +9,7 @@ export type QuotationCustomerType = "business" | "individual";
 
 // ─── Mẫu báo giá ──────────────────────────────────────────────────────────────
 export interface QuotationTemplate {
-  id: number;
+  id: string;
   name: string;
   description?: string;
   /** Biến quét được trong file (đã bỏ trùng, sắp xếp) — chỉ để hiển thị */
@@ -18,7 +18,7 @@ export interface QuotationTemplate {
   document?: QuotationDocument;
   createdAt: string;
   updatedAt: string;
-  createdBy?: { id: number; fullName: string };
+  createdBy?: { id: string; fullName: string };
 }
 
 export interface TemplateVariable {
@@ -51,32 +51,34 @@ export interface QuotationTemplateInput {
 
 // ─── Báo giá ──────────────────────────────────────────────────────────────────
 export interface QuotationCustomerBrief {
-  id: number;
+  id: string;
   customerType: QuotationCustomerType;
   displayName: string;
 }
 
 export interface QuotationLineItem {
-  id: number;
+  id: string;
   /** Tên dịch vụ LIVE theo danh mục (như dòng HĐ) */
-  service: { id: number; name: string; allowVehicle: boolean; allowDuration: boolean };
+  service: { id: string; name: string; allowVehicle: boolean; allowDuration: boolean };
   unit: string;
-  unitPrice: number;
+  /** `null` khi bị ẩn theo vai trò (contract_line_items.unit_price / line_total — dùng chung với dòng HĐ) */
+  unitPrice?: number | null;
   quantity: number;
   duration?: number;
-  lineTotal: number;
+  lineTotal?: number | null;
   sortOrder: number;
   note?: string;
 }
 
 export interface QuotationListItem {
-  id: number;
+  id: string;
   quotationNumber: string;
   /** "yyyy-MM-dd" (DateOnly — KHÔNG có giờ) → formatDate() trực tiếp, không qua new Date() */
   quotationDate: string;
   customer: QuotationCustomerBrief;
   siteAddress: string;
-  totalAmount: number;
+  /** `null` khi bị ẩn theo vai trò (quotations.totals) */
+  totalAmount?: number | null;
   hasFile: boolean;
   /** Đã sửa sau lần sinh file gần nhất */
   fileOutdated: boolean;
@@ -89,24 +91,29 @@ export interface QuotationShareLink {
 }
 
 export interface QuotationDetail extends Omit<QuotationListItem, "hasFile"> {
-  vatRate: number;
-  subtotal: number;
-  taxAmount: number;
+  /** `subtotal` / `taxAmount` là `null` khi bị ẩn theo vai trò (quotations.totals) */
+  vatRate?: number;
+  subtotal?: number | null;
+  taxAmount?: number | null;
   lineItems: QuotationLineItem[];
-  template?: { id: number; name: string; isDeleted: boolean };
+  template?: { id: string; name: string; isDeleted: boolean };
   /** Không có = chưa sinh được file */
   document?: QuotationDocument;
   fileGeneratedAt?: string;
   /** Chỉ có khi link còn hạn */
   shareLink?: QuotationShareLink;
   updatedAt: string;
-  createdBy?: { id: number; fullName: string };
+  createdBy?: { id: string; fullName: string };
+  /** Phạm vi dữ liệu (docs-05122026 §4): `quotations.update` trong phạm vi — sửa, sinh file, link chia sẻ. Thiếu key = true */
+  canUpdate?: boolean;
+  /** `quotations.delete` trong phạm vi. Thiếu key = true */
+  canDelete?: boolean;
 }
 
 export interface QuotationLineInput {
   /** Chỉ khi PUT, dòng đã có */
-  id?: number;
-  serviceId: number;
+  id?: string;
+  serviceId: string;
   unit?: string;
   unitPrice: number;
   quantity: number;
@@ -116,8 +123,8 @@ export interface QuotationLineInput {
 }
 
 export interface CreateQuotationInput {
-  templateId: number;
-  customerId: number;
+  templateId: string;
+  customerId: string;
   siteAddress: string;
   /** ≥ 1 dòng */
   lineItems: QuotationLineInput[];
@@ -128,7 +135,7 @@ export type UpdateQuotationInput = Omit<CreateQuotationInput, "templateId">;
 
 export interface GetQuotationsParams {
   search?: string;
-  customer_id?: number;
+  customer_id?: string;
   from_date?: string;
   to_date?: string;
   page?: number;

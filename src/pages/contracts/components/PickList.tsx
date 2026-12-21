@@ -3,7 +3,7 @@ import { AppTooltip } from "@/components/shared/AppTooltip";
 import { cn } from "@/lib/utils";
 
 export interface PickOption {
-  id: number;
+  id: string;
   primary: string;
   secondary?: string;
   /** Nhãn nhỏ cuối dòng, vd. “Có xe” */
@@ -12,8 +12,8 @@ export interface PickOption {
 
 interface PickListProps {
   options: PickOption[];
-  value?: number;
-  onChange: (id: number) => void;
+  value?: string;
+  onChange: (id: string) => void;
   loading?: boolean;
   emptyText: string;
   variant?: "cards" | "simple";

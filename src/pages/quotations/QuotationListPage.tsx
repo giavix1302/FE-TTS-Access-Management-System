@@ -25,9 +25,11 @@ import { getQuotationById, getQuotations } from "@/api/quotations.api";
 import { getCustomerTypeBadge } from "@/constants/customerType";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
+import { DataScopeNotice } from "@/components/shared/DataScopeNotice";
 import { useDebounce } from "@/hooks/useDebounce";
 import { getFreshDocumentUrl, openFileUrl } from "@/utils/documentFile";
-import { formatCurrency, formatDate } from "@/utils/format";
+import { formatMoney, formatDate } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { QuotationListItem } from "@/types/quotation.types";
 import { QuotationFileChip } from "@/pages/quotations/components/QuotationFileChip";
@@ -38,7 +40,9 @@ const PAGE_SIZE = 10;
 export default function QuotationListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
+  // Tổng tiền báo giá bị ẩn theo vai trò → hiện ****** (BE trả null, đừng hiện 0 ₫)
+  const hideTotal = isFieldHidden(HIDDEN_FIELDS.quotations.totals);
   const canView = hasPermission("quotations.view");
   const canCreate = hasPermission("quotations.create");
 
@@ -48,7 +52,7 @@ export default function QuotationListPage() {
   const [customerFilter, setCustomerFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: PAGE_SIZE });
 
   const debouncedSearch = useDebounce(search, 400);
@@ -63,7 +67,7 @@ export default function QuotationListPage() {
 
   const params = {
     search: debouncedSearch || undefined,
-    customer_id: customerFilter ? Number(customerFilter) : undefined,
+    customer_id: customerFilter || undefined,
     from_date: fromDate || undefined,
     to_date: toDate || undefined,
     page,
@@ -177,13 +181,15 @@ export default function QuotationListPage() {
       ),
     },
     {
-      id: "totalAmount",
-      header: "Tổng cộng",
-      size: 150,
-      cell: ({ row }) => (
-        <span className="font-medium text-text-primary">{formatCurrency(row.original.totalAmount)}</span>
-      ),
-    },
+            id: "totalAmount",
+            header: "Tổng cộng",
+            size: 150,
+            cell: ({ row }) => (
+              <span className="font-medium text-text-primary">
+                {hideTotal ? HIDDEN_VALUE_MASK : formatMoney(row.original.totalAmount)}
+              </span>
+            ),
+          } satisfies ColumnDef<QuotationListItem>,
     {
       id: "quotationDate",
       header: "Ngày báo giá",
@@ -227,6 +233,8 @@ export default function QuotationListPage() {
     <div className="flex flex-col gap-3 lg:gap-4">
       <PageHeader title="Bảng báo giá" actions={createButton} />
 
+      <DataScopeNotice kind="quotations" />
+
       <FilterToolbar
         search={search}
         onSearchChange={(value) => {
@@ -256,7 +264,7 @@ export default function QuotationListPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="_all">Tất cả khách hàng</SelectItem>
-              {(customersRes?.data ?? []).map((customer: { id: number; displayName: string }) => (
+              {(customersRes?.data ?? []).map((customer: { id: string; displayName: string }) => (
                 <SelectItem key={customer.id} value={String(customer.id)}>
                   {customer.displayName}
                 </SelectItem>
@@ -358,9 +366,11 @@ export default function QuotationListPage() {
                     <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-600">
                       {formatDate(q.quotationDate)}
                     </span>
-                    <span className="rounded-full bg-primary-light px-2 py-0.5 text-[10px] font-semibold text-primary">
-                      {formatCurrency(q.totalAmount)}
-                    </span>
+                    {(hideTotal || q.totalAmount != null) && (
+                      <span className="rounded-full bg-primary-light px-2 py-0.5 text-[10px] font-semibold text-primary">
+                        {hideTotal ? HIDDEN_VALUE_MASK : formatMoney(q.totalAmount)}
+                      </span>
+                    )}
                     <QuotationFileChip
                       hasFile={q.hasFile}
                       fileOutdated={q.fileOutdated}

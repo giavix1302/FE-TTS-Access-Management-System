@@ -6,6 +6,9 @@ export const formatCurrency = (value: number): string => {
   }).format(value);
 };
 
+// Như formatCurrency nhưng thiếu số (BE bỏ key khi field bị ẩn theo vai trò / chưa có) → "—", không hiện "0 ₫"
+export const formatMoney = (value?: number | null): string => (value == null ? "—" : formatCurrency(value));
+
 // Số nguyên có dấu chấm hàng nghìn: 6200 → "6.200" (token, số lượt…)
 export const formatNumber = (value: number): string =>
   new Intl.NumberFormat("vi-VN").format(value);
@@ -61,6 +64,14 @@ export const daysUntil = (date: string): number => {
 };
 
 // Xác định trạng thái hết hạn
+/**
+ * id (uuid) rút gọn để HIỂN THỊ khi không có số/tên: 8 ký tự cuối (phần ngẫu nhiên của UUIDv7 — đầu chuỗi là
+ * timestamp nên bản ghi tạo gần nhau trùng đầu). Chỉ để nhìn, KHÔNG dùng để so sánh / gửi BE.
+ * entityId của bảng nối dạng "<uuid>:<uuid>" → rút gọn từng phần.
+ */
+export const shortId = (id: string | null | undefined): string =>
+  id ? id.split(":").map((part) => (part.length > 8 ? part.slice(-8) : part)).join(":") : "";
+
 export const getExpiryStatus = (date: string): "valid" | "expiring" | "expired" => {
   const days = daysUntil(date);
   if (days < 0) return "expired";

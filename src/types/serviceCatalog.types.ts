@@ -3,7 +3,7 @@
 import type { PageMeta } from "@/types/vehicle.types";
 
 export interface ServiceCatalogItem {
-  id: number
+  id: string
   name: string
   /** BE bỏ key khi rỗng → thiếu = không có mô tả. Tối đa 500 ký tự */
   description?: string

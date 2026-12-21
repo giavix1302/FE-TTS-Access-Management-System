@@ -184,7 +184,7 @@ export function ServiceFormDialog({ open, onOpenChange, editTarget, services }: 
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, body }: { id: number; body: UpdateServiceInput }) =>
+    mutationFn: ({ id, body }: { id: string; body: UpdateServiceInput }) =>
       updateServiceCatalog(id, body),
     onSuccess: () => {
       refreshCatalog();

@@ -7,7 +7,7 @@ import type {
 import type { RecordSyncResult } from "@/types/sync.types";
 
 export interface DocumentUrlDto {
-  id: number;
+  id: string;
   docType: string;
   fileName: string;
   sasUrl: string;
@@ -15,12 +15,12 @@ export interface DocumentUrlDto {
   mimeType: string;
   fileSizeKb: number;
   note?: string | null;
-  vehicleId?: number | null;
+  vehicleId?: string | null;
   uploadedAt: string;
-  uploadedBy?: { id: number; fullName: string } | null;
+  uploadedBy?: { id: string; fullName: string } | null;
 }
 
-export const getDocumentUrl = (documentId: number): Promise<DocumentUrlDto> =>
+export const getDocumentUrl = (documentId: string): Promise<DocumentUrlDto> =>
   axiosInstance.get(`/documents/${documentId}/url`).then((r) => r.data.data);
 
 export interface UploadDocumentPayload {
@@ -43,7 +43,7 @@ export const uploadDocument = ({ file, doc_type, note, is_temp }: UploadDocument
 };
 
 export const extractDocument = <TFields>(
-  documentId: number,
+  documentId: string,
   docType: ExtractDocumentType,
 ): Promise<ExtractResponse<TFields>> =>
   axiosInstance
@@ -53,7 +53,7 @@ export const extractDocument = <TFields>(
 // Đồng bộ dữ liệu từ file (AI): mọi route `…/sync/extract` cùng dạng request/response. Chỉ so sánh, không sửa gì.
 // Không truyền documentId = so với file đang gắn vào bản ghi. Chờ AI vài giây → vài chục giây nên nới timeout
 // (BE tự trả 504 EXTRACT_TIMEOUT). Giới hạn 10 lần/phút/user, chung với mọi route …/extract
-export const postSyncExtract = <T = RecordSyncResult>(url: string, documentId?: number): Promise<T> =>
+export const postSyncExtract = <T = RecordSyncResult>(url: string, documentId?: string): Promise<T> =>
   axiosInstance
     .post(url, documentId ? { documentId } : {}, { timeout: 120000 })
     .then((r) => r.data.data);

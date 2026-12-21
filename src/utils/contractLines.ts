@@ -1,19 +1,26 @@
 import { formatCurrency } from "@/utils/format";
+import { HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import type { ContractVehicle, LineItem } from "@/types/contract.types";
 
 // Diễn giải lineTotal = unitPrice × quantity × (duration ?? 1). `unit` là đơn vị của đơn giá:
 // có duration thì unit đi với thời gian, còn quantity là số xe (dòng thuê xe) hoặc số lần.
-// VD: "8.000.000 ₫/Tháng × 2 xe × 1 Tháng", "1.600.000 ₫/Chuyến × 2 Chuyến"
-export function formatLineCalculation(line: LineItem): string {
-  const price = `${formatCurrency(line.unitPrice)}/${line.unit}`;
+// VD: "8.000.000 ₫/Tháng × 2 xe × 1 Tháng", "1.600.000 ₫/Chuyến × 2 Chuyến".
+// Đơn giá bị ẩn theo vai trò (`hidePrice`) → thay phần giá bằng "******": "******/Chuyến × 2 Chuyến".
+// Đơn giá null mà không bị ẩn (dữ liệu thiếu) → bỏ phần giá.
+export function formatLineCalculation(line: LineItem, hidePrice = false): string {
+  const price = hidePrice
+    ? `${HIDDEN_VALUE_MASK}/${line.unit} × `
+    : line.unitPrice != null
+      ? `${formatCurrency(line.unitPrice)}/${line.unit} × `
+      : "";
   if (line.service.allowVehicle) {
     const time = line.duration != null ? ` × ${line.duration} ${line.unit}` : "";
-    return `${price} × ${line.quantity} xe${time}`;
+    return `${price}${line.quantity} xe${time}`;
   }
   if (line.duration != null) {
-    return `${price} × ${line.quantity} lần × ${line.duration} ${line.unit}`;
+    return `${price}${line.quantity} lần × ${line.duration} ${line.unit}`;
   }
-  return `${price} × ${line.quantity} ${line.unit}`;
+  return `${price}${line.quantity} ${line.unit}`;
 }
 
 // Số ngày của 1 đơn vị thời gian. `unit` là văn bản tự do → so theo tên đã bỏ dấu; đơn vị khác (giờ, chuyến, lần…) → không đề xuất
@@ -44,7 +51,7 @@ export function suggestWorkDays(line: Pick<LineItem, "unit" | "duration">): numb
 
 // View model FE tự dựng: nối lineItems[] và vehicles[] (BE trả phẳng, tách rời) qua lineItemId
 export interface LineView extends LineItem {
-  /** Mọi lần giao của dòng, sắp theo id tăng dần (BE suy ra xe thay thế theo thứ tự id) */
+  /** Mọi lần giao của dòng, giữ nguyên thứ tự BE trả (deployDate tăng dần, chưa xuất bãi ở cuối). id là uuid — không sort theo id */
   deployments: ContractVehicle[];
   /** Một lần giao chưa trả để tương thích các UI cũ; dòng có thể có nhiều xe chưa trả. */
   current?: ContractVehicle;
@@ -53,9 +60,10 @@ export interface LineView extends LineItem {
 
 export function buildLineViews(lines: LineItem[], cvs: ContractVehicle[]): LineView[] {
   return [...lines]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    // sort ổn định: cùng sortOrder thì giữ thứ tự BE (BE đã xếp sortOrder rồi tới thứ tự tạo)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((li) => {
-      const deployments = cvs.filter((v) => v.lineItemId === li.id).sort((a, b) => a.id - b.id);
+      const deployments = cvs.filter((v) => v.lineItemId === li.id);
       const currentDeployments = deployments.filter((v) => !v.returnDate);
       return { ...li, deployments, current: currentDeployments[0], currentDeployments };
     });
@@ -63,9 +71,9 @@ export function buildLineViews(lines: LineItem[], cvs: ContractVehicle[]): LineV
 
 // Trạng thái thay xe của một dòng. Lần giao chiếm chỗ khi chưa được thay, và chưa trả hoặc đã có sự cố
 // replacement (giữ chỗ cho xe sắp thay). Xe thay thế nhận lại đúng chỗ của xe bị thay.
-export function getLineSlots(deployments: ContractVehicle[], replacementIncidentCvIds: Set<number>) {
+export function getLineSlots(deployments: ContractVehicle[], replacementIncidentCvIds: Set<string>) {
   const replacedIds = new Set(
-    deployments.map((d) => d.replacesContractVehicleId).filter((id): id is number => id != null),
+    deployments.map((d) => d.replacesContractVehicleId).filter((id): id is string => id != null),
   );
   const occupied = deployments.filter(
     (d) => !replacedIds.has(d.id) && (!d.returnDate || replacementIncidentCvIds.has(d.id)),
@@ -82,7 +90,7 @@ export function getLineSlots(deployments: ContractVehicle[], replacementIncident
 // lineItems của HĐ gồm cả dòng gốc lẫn dòng phụ lục → tách theo addendumId (không có = dòng gốc)
 export function splitLinesByAddendum<T extends LineItem>(lines: T[]) {
   const base: T[] = [];
-  const byAddendum = new Map<number, T[]>();
+  const byAddendum = new Map<string, T[]>();
   for (const li of lines) {
     if (li.addendumId == null) {
       base.push(li);

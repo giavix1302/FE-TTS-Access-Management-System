@@ -25,7 +25,7 @@ const uploadTemp = (docType: UploadDocumentPayload["doc_type"]) => async (file: 
 const MONEY_LABELS = { subtotal: "Tiền trước thuế", taxAmount: "Tiền VAT", totalAmount: "Tổng tiền" };
 
 interface Props<T> {
-  contractId: number;
+  contractId: string;
   record: T;
   file: File;
   onClose: () => void;

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 export interface ApiErrorDetail {
   field: string;
   message: string;
-  contactId?: number;
+  contactId?: string;
 }
 
 export interface ApiErrorBody {
@@ -27,6 +27,11 @@ export const getApiErrorStatus = (err: unknown): number | undefined =>
 // dữ liệu mới, không gửi lại payload cũ. FE không gửi version — BE tự xử lý (docs-02112026.md §7)
 export const isConcurrentUpdateError = (err: unknown): boolean =>
   getApiError(err).code === "CONCURRENT_UPDATE";
+
+// 403 DATA_SCOPE_EXCEEDED (docs-05122026 §5): bản ghi XEM được nhưng nằm ngoài số ngày được thao tác (update/finance/delete).
+// KHÔNG có nghĩa là bản ghi bị xóa — hiện message BE (đã nêu số ngày). Thường do dữ liệu/cờ trên màn đã cũ
+export const isDataScopeExceededError = (err: unknown): boolean =>
+  getApiError(err).code === "DATA_SCOPE_EXCEEDED";
 
 // Số giây phải chờ của 429. BE chưa expose `Retry-After` qua CORS nên khác origin trình duyệt không đọc được
 // header → dự phòng bằng thời gian ghi trong message ("…thử lại sau 5 phút" / "…sau 20 giây")

@@ -21,6 +21,7 @@ import { getAddendums, createAddendum, updateAddendum, deleteAddendum } from '@/
 import { uploadDocument } from '@/api/documents.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
+import { useContractScope } from '@/hooks/useDataScope'
 import { AddendumSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { ServiceLinesSection } from '@/pages/contracts/components/ServiceLinesTab'
 import { DraftLineItems } from '@/pages/contracts/components/DraftLineItems'
@@ -51,7 +52,7 @@ function AddendumFileCard({
   lockedReason,
 }: {
   addendum: Addendum
-  contractId: number
+  contractId: string
   /** contracts.update — hiện nút Thay thế */
   canEdit: boolean
   /** HĐ đã đóng → nút Thay thế mờ + tooltip */
@@ -111,7 +112,7 @@ function AddendumDialog({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  contractId: number
+  contractId: string
   /** Ngày bắt đầu HĐ — mốc sớm nhất của ngày bắt đầu phụ lục */
   contractStartDate?: string
   editItem?: Addendum
@@ -120,7 +121,7 @@ function AddendumDialog({
   const queryClient = useQueryClient()
   const isEdit = !!editItem
   const [docFile, setDocFile] = useState<File | null>(null)
-  const [uploadedDoc, setUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null)
+  const [uploadedDoc, setUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null)
   const [uploading, setUploading] = useState(false)
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0)
@@ -370,7 +371,7 @@ function AddendumDialog({
 
 // ─── AddendumsTab ─────────────────────────────────────────────────────────────
 interface AddendumsTabProps {
-  contractId: number
+  contractId: string
   /** Detail HĐ: status, ngày bắt đầu (chặn ngày bắt đầu phụ lục sớm hơn) và lineItems/vehicles cho khối Dịch vụ & xe */
   contract: ContractDetail
   canEdit: boolean
@@ -382,9 +383,10 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Addendum | undefined>()
-  const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng → nút mờ + tooltip lý do
-  const lockedReason = getContractLockedReason(contract.status)
+  const { updateScopeReason } = useContractScope(contract)
+  const lockedReason = getContractLockedReason(contract.status, updateScopeReason)
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'addendums'],
@@ -393,7 +395,7 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
   const addendums: Addendum[] = data?.data ?? []
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => deleteAddendum(contractId, id),
+    mutationFn: (id: string) => deleteAddendum(contractId, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
       toast.success('Đã xóa phụ lục')

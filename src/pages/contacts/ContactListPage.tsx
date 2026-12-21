@@ -11,12 +11,18 @@ import { QUERY_KEYS } from "@/utils/queryKeys";
 import { formatDateTime } from "@/utils/format";
 import type { ContactListItem } from "@/types/customer.types";
 import { useNavigate } from "react-router-dom";
+import { usePermission } from "@/hooks/usePermission";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 
 const PAGE_SIZE = 10;
 const displayValue = (value?: string) => value?.trim() || "—";
 
 export default function ContactListPage() {
   const navigate = useNavigate();
+  // SĐT / email bị ẩn theo vai trò: hiện ******, ô tìm kiếm cũng không khớp theo field đó (docs-10122026-hidden-fields-remap)
+  const { isFieldHidden } = usePermission();
+  const hidePhone = isFieldHidden(HIDDEN_FIELDS.contacts.phone);
+  const hideEmail = isFieldHidden(HIDDEN_FIELDS.contacts.email);
   const [search, setSearch] = useState("");
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -51,14 +57,14 @@ export default function ContactListPage() {
       id: "phone",
       header: "Điện thoại",
       cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-[length:var(--fs-sm)] text-text-secondary"><Phone className="h-3.5 w-3.5" />{displayValue(row.original.phone)}</span>
+        <span className="flex items-center gap-1.5 text-[length:var(--fs-sm)] text-text-secondary"><Phone className="h-3.5 w-3.5" />{hidePhone ? HIDDEN_VALUE_MASK : displayValue(row.original.phone)}</span>
       ),
     },
     {
       id: "email",
       header: "Email",
       cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-[length:var(--fs-sm)] text-text-secondary"><Mail className="h-3.5 w-3.5" />{displayValue(row.original.email)}</span>
+        <span className="flex items-center gap-1.5 text-[length:var(--fs-sm)] text-text-secondary"><Mail className="h-3.5 w-3.5" />{hideEmail ? HIDDEN_VALUE_MASK : displayValue(row.original.email)}</span>
       ),
     },
     {
@@ -84,7 +90,7 @@ export default function ContactListPage() {
           setSearch(value);
           setPagination((current) => ({ ...current, pageIndex: 0 }));
         }}
-        searchPlaceholder="Tìm tên, số điện thoại, email..."
+        searchPlaceholder={`Tìm ${["tên", !hidePhone && "số điện thoại", !hideEmail && "email"].filter(Boolean).join(", ")}...`}
         showFilters={false}
       >
         <span />

@@ -50,14 +50,14 @@ import { cn } from "@/lib/utils";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface LogoDocument {
-  id: number;
+  id: string;
   fileName: string;
   sasUrl: string;
   sasExpiresAt: string | null;
 }
 
 interface BankAccount {
-  id: number;
+  id: string;
   bankAccountNumber: string;
   bankAccountName: string;
   bankName: string;
@@ -78,7 +78,7 @@ interface CompanySettings {
   logo: LogoDocument | null;
   bankAccounts: BankAccount[];
   updatedAt: string;
-  updatedBy: { id: number; fullName: string } | null;
+  updatedBy: { id: string; fullName: string } | null;
 }
 
 interface CompanySettingsResponse {
@@ -395,7 +395,7 @@ export default function CompanySettingsPage() {
 
   const { mutate: saveCompany, isPending: isSavingCompany } = useMutation({
     mutationFn: async (form: CompanyForm) => {
-      let logoDocumentId: number | undefined;
+      let logoDocumentId: string | undefined;
       // Upload logo trước (nếu có) → lấy documentId
       if (logoFile) {
         const doc = await uploadDocument({ file: logoFile, doc_type: "logo" });
@@ -429,7 +429,7 @@ export default function CompanySettingsPage() {
 
   // Bank: set default
   const { mutate: setDefault, isPending: isSettingDefault } = useMutation({
-    mutationFn: (id: number) => updateBankAccount(id, { isDefault: true }),
+    mutationFn: (id: string) => updateBankAccount(id, { isDefault: true }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.companySettings });
       toast.success("Đã đặt tài khoản mặc định");
@@ -440,7 +440,7 @@ export default function CompanySettingsPage() {
 
   // Bank: deactivate
   const { mutate: deactivateBank, isPending: isDeactivating } = useMutation({
-    mutationFn: (id: number) => updateBankAccount(id, { isActive: false }),
+    mutationFn: (id: string) => updateBankAccount(id, { isActive: false }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.companySettings });
       toast.success("Đã ẩn tài khoản");

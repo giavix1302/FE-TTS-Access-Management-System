@@ -3,7 +3,8 @@ import { CONTRACT_STATUS_CONFIG } from "@/constants/contractStatus";
 import { VEHICLE_STATUS_CONFIG } from "@/constants/vehicleStatus";
 import { VEHICLE_TYPE_LABELS } from "@/constants/vehicleType";
 import { CUSTOMER_TYPE_CONFIG } from "@/constants/customerType";
-import { formatCurrency, formatDateTime } from "@/utils/format";
+import { NOTIFICATION_TYPE_CONFIG } from "@/constants/notification";
+import { formatCurrency, formatDateTime, shortId } from "@/utils/format";
 
 // ─── Action ───────────────────────────────────────────────────────────────────
 
@@ -54,6 +55,10 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   bank_accounts: "Tài khoản ngân hàng",
   company_settings: "Thông tin công ty",
   ai_extract_logs: "Trích xuất AI",
+  notification_rules: "Cấu hình thông báo",
+  notification_rule_roles: "Vai trò nhận thông báo",
+  notification_rule_users: "Người nhận thông báo",
+  notification_settings: "Giờ gửi thông báo",
 };
 
 export const AUDIT_ENTITY_OPTIONS = Object.entries(AUDIT_ENTITY_LABELS).map(
@@ -70,7 +75,7 @@ const ROOT_ROUTES: Record<string, string> = {
   vehicles: "/vehicles",
 };
 
-export const getAuditRootLink = (rootType: string | null, rootId: number | string | null) =>
+export const getAuditRootLink = (rootType: string | null, rootId: string | null) =>
   rootType && rootId != null && ROOT_ROUTES[rootType] ? `${ROOT_ROUTES[rootType]}/${rootId}` : null;
 
 // ─── Field labels (tên cột DB snake_case) ─────────────────────────────────────
@@ -235,6 +240,27 @@ export const AUDIT_FIELD_LABELS: Record<string, Record<string, string>> = {
   users: {
     password_hash: "Mật khẩu",
   },
+  notification_rules: {
+    type: "Loại thông báo",
+    is_enabled: "Đang bật",
+    upcoming_enabled: "Nhắc trước hạn",
+    upcoming_days_before: "Nhắc trước (ngày)",
+    upcoming_interval_days: "Trước hạn: mỗi (ngày)",
+    upcoming_max_count: "Trước hạn: số lần",
+    overdue_enabled: "Nhắc quá hạn",
+    overdue_interval_days: "Quá hạn: mỗi (ngày)",
+    overdue_max_count: "Quá hạn: số lần",
+  },
+  notification_rule_roles: {
+    rule_id: "Cấu hình (id)",
+    all_users: "Tất cả người trong vai trò",
+  },
+  notification_rule_users: {
+    rule_id: "Cấu hình (id)",
+  },
+  notification_settings: {
+    send_time: "Giờ gửi",
+  },
 };
 
 // Nhãn chung cho cột trùng tên ở nhiều bảng (fallback khi bảng chưa có map riêng)
@@ -294,6 +320,9 @@ const CONTRACT_STATUS_LABELS = toLabels(CONTRACT_STATUS_CONFIG);
 const VEHICLE_STATUS_LABELS = toLabels(VEHICLE_STATUS_CONFIG);
 
 const ENUM_LABELS: Record<string, Record<string, Record<string, string>>> = {
+  notification_rules: {
+    type: Object.fromEntries(Object.entries(NOTIFICATION_TYPE_CONFIG).map(([k, v]) => [k, v.fullLabel])),
+  },
   contracts: { status: CONTRACT_STATUS_LABELS },
   contract_status_logs: { from_status: CONTRACT_STATUS_LABELS, to_status: CONTRACT_STATUS_LABELS },
   vehicles: { status: VEHICLE_STATUS_LABELS, vehicle_type: VEHICLE_TYPE_LABELS },
@@ -354,9 +383,9 @@ export function formatAuditValue(entityType: string, column: string, value: unkn
 // Cột không hiển thị trong phần chi tiết
 export const HIDDEN_AUDIT_COLUMNS = new Set(["id"]);
 
-export const getAuditActorName = (log: { userId: number | null; userName: string | null }) => {
+export const getAuditActorName = (log: { userId: string | null; userName: string | null }) => {
   if (log.userId == null) return "Hệ thống";
-  return log.userName ?? `Người dùng #${log.userId}`;
+  return log.userName ?? `Người dùng #${shortId(log.userId)}`;
 };
 
 // Tóm tắt các cột bị đổi. insert/delete chứa mọi cột → không liệt kê (nhãn action đã nói rõ)

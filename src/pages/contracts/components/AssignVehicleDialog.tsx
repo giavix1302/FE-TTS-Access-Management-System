@@ -28,7 +28,7 @@ import { suggestWorkDays, type LineView } from "@/utils/contractLines";
 import type { ContractVehicle } from "@/types/contract.types";
 
 interface AssignVehicleDialogProps {
-  contractId: number;
+  contractId: string;
   /** Dòng dịch vụ được gán xe; undefined = đóng dialog */
   line?: LineView;
   /** Có = đang gán xe thay thế cho lần giao này. */

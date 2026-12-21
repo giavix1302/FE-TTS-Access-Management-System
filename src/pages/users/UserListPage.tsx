@@ -141,7 +141,10 @@ function UserAvatar({ user, size = "sm" }: { user: User; size?: "sm" | "md" | "l
     "bg-[#FEF3C7] text-[#92400E]",
     "bg-[#EDE9FE] text-[#5B21B6]",
   ];
-  const color = colors[user.id % colors.length];
+  // id là uuid: băm chuỗi để mỗi user giữ cố định 1 màu
+  let hash = 0;
+  for (const ch of user.id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  const color = colors[Math.abs(hash) % colors.length];
 
   return (
     <div
@@ -202,7 +205,7 @@ function CreateUserDialog({
     queryFn: () => getRoles(),
     staleTime: 5 * 60 * 1000,
   });
-  const rolesList: { id: number; name: string }[] = rolesData?.data ?? [];
+  const rolesList: { id: string; name: string }[] = rolesData?.data ?? [];
 
   const {
     register,
@@ -428,7 +431,7 @@ function EditUserDialog({
     queryFn: () => getRoles(),
     staleTime: 5 * 60 * 1000,
   });
-  const rolesList: { id: number; name: string }[] = rolesData?.data ?? [];
+  const rolesList: { id: string; name: string }[] = rolesData?.data ?? [];
 
   const mutation = useMutation({
     mutationFn: async (body: EditForm) => {

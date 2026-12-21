@@ -111,7 +111,7 @@ export function InsuranceEditDialog({
   record,
   onClose,
 }: {
-  vehicleId: number;
+  vehicleId: string;
   record: InsuranceRecord;
   onClose: () => void;
 }) {
@@ -194,7 +194,7 @@ export function InspectionEditDialog({
   record,
   onClose,
 }: {
-  vehicleId: number;
+  vehicleId: string;
   record: InspectionRecord;
   onClose: () => void;
 }) {

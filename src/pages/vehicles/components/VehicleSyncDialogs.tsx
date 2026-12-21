@@ -55,7 +55,7 @@ const vehicleFormat = makeSyncFormatter({
 });
 
 interface RecordProps<T> {
-  vehicleId: number;
+  vehicleId: string;
   record: T;
   file: File;
   onClose: () => void;

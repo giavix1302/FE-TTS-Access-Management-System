@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import QRCode from "react-qr-code";
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { formatCurrency, formatDate, formatDateTime, toDateOnly, todayInVietnam } from "@/utils/format";
+import { formatCurrency, formatDate, formatDateTime, shortId, toDateOnly, todayInVietnam } from "@/utils/format";
 import {
   applyApiErrors,
   getApiError,
@@ -111,6 +111,7 @@ import {
   getVehicleStatusBadge,
 } from "@/constants/vehicleStatus";
 import { getContractStatusBadge } from "@/constants/contractStatus";
+import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import type {
   InspectionRecord,
   InsuranceRecord,
@@ -385,7 +386,7 @@ function RecordFileCard({
 
 export default function VehicleDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const vehicleId = Number(id);
+  const vehicleId = id ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hasPermission } = usePermission();
@@ -426,7 +427,7 @@ export default function VehicleDetailPage() {
   const [imgModalOpen, setImgModalOpen] = useState(false);
   const [imgFiles, setImgFiles] = useState<File[]>([]);
   const [imgUploading, setImgUploading] = useState(false);
-  const [deleteImgId, setDeleteImgId] = useState<number | null>(null);
+  const [deleteImgId, setDeleteImgId] = useState<string | null>(null);
   const imgInputRef = useRef<HTMLInputElement>(null);
   // Lightbox
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -443,10 +444,10 @@ export default function VehicleDetailPage() {
   // Insurance modal
   const [insOpen, setInsOpen] = useState(false);
   const [insFile, setInsFile] = useState<File | null>(null);
-  const [insUploadedDoc, setInsUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null);
+  const [insUploadedDoc, setInsUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [insUploading, setInsUploading] = useState(false);
   const [insExtracting, setInsExtracting] = useState(false);
-  const [deleteInsId, setDeleteInsId] = useState<number | null>(null);
+  const [deleteInsId, setDeleteInsId] = useState<string | null>(null);
   // Thay file bảo hiểm → dialog đồng bộ (upload tạm + AI so sánh, PUT bản ghi kèm documentId)
   const [insSync, setInsSync] = useState<{ record: InsuranceRecord; file: File } | null>(null);
   // Sửa tay thông tin bảo hiểm (PUT, không đổi file)
@@ -454,10 +455,10 @@ export default function VehicleDetailPage() {
   // Inspection modal
   const [inspecOpen, setInspecOpen] = useState(false);
   const [inspecFile, setInspecFile] = useState<File | null>(null);
-  const [inspecUploadedDoc, setInspecUploadedDoc] = useState<{ id: number; fileName: string; sasUrl: string } | null>(null);
+  const [inspecUploadedDoc, setInspecUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [inspecUploading, setInspecUploading] = useState(false);
   const [inspecExtracting, setInspecExtracting] = useState(false);
-  const [deleteInspecId, setDeleteInspecId] = useState<number | null>(null);
+  const [deleteInspecId, setDeleteInspecId] = useState<string | null>(null);
   // Thay file kiểm định → dialog đồng bộ
   const [inspecSync, setInspecSync] = useState<{ record: InspectionRecord; file: File } | null>(null);
   const [editInspec, setEditInspec] = useState<InspectionRecord | null>(null);
@@ -524,9 +525,13 @@ export default function VehicleDetailPage() {
     resolver: zodResolver(editVehicleSchema),
   });
 
+  // Giá trị điền vào form lúc mở — `vehicle` có thể được tải lại trong khi form đang mở
+  const editInitialRef = useRef<VehicleFormInput | null>(null);
+
   const editMutation = useMutation({
     // Không gửi lat/lng → BE giữ vị trí cũ; serial chỉ gửi khi đổi
-    mutationFn: (values: VehicleFormValues) => updateVehicle(vehicleId, toEditVehicleBody(values, vehicle!)),
+    mutationFn: (values: VehicleFormValues) =>
+      updateVehicle(vehicleId, toEditVehicleBody(values, vehicle!, editInitialRef.current!)),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.vehicles.detail(vehicleId),
@@ -545,7 +550,8 @@ export default function VehicleDetailPage() {
 
   const openEdit = () => {
     if (!vehicle) return;
-    editForm.reset(vehicleToFormValues(vehicle));
+    editInitialRef.current = vehicleToFormValues(vehicle);
+    editForm.reset(editInitialRef.current);
     setEditOpen(true);
   };
 
@@ -711,7 +717,7 @@ export default function VehicleDetailPage() {
   });
 
   const deleteInsMutation = useMutation({
-    mutationFn: (insId: number) => deleteVehicleInsurance(vehicleId, insId),
+    mutationFn: (insId: string) => deleteVehicleInsurance(vehicleId, insId),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.vehicles.insurance(vehicleId),
@@ -772,7 +778,7 @@ export default function VehicleDetailPage() {
   });
 
   const deleteInspecMutation = useMutation({
-    mutationFn: (inspecId: number) =>
+    mutationFn: (inspecId: string) =>
       deleteVehicleInspection(vehicleId, inspecId),
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -815,7 +821,7 @@ export default function VehicleDetailPage() {
   });
 
   const setPrimaryMutation = useMutation({
-    mutationFn: (docId: number) => setPrimaryImage(vehicleId, docId),
+    mutationFn: (docId: string) => setPrimaryImage(vehicleId, docId),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.vehicles.images(vehicleId),
@@ -831,7 +837,7 @@ export default function VehicleDetailPage() {
   });
 
   const deleteImageMutation = useMutation({
-    mutationFn: (docId: number) => deleteDocument(docId),
+    mutationFn: (docId: string) => deleteDocument(docId),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.vehicles.images(vehicleId),
@@ -943,7 +949,7 @@ export default function VehicleDetailPage() {
   const lastVehicleUpdate = lastVehicleUpdateQuery.data?.data[0];
   const lastUpdatedBy = lastVehicleUpdate
     ? lastVehicleUpdate.userName ??
-      (lastVehicleUpdate.userId ? `Người dùng #${lastVehicleUpdate.userId}` : "Hệ thống")
+      (lastVehicleUpdate.userId ? `Người dùng #${shortId(lastVehicleUpdate.userId)}` : "Hệ thống")
     : "—";
 
   return (
@@ -1088,7 +1094,7 @@ export default function VehicleDetailPage() {
               </div>
               <div className="space-y-2.5 p-5">
                 <SpecTile icon={ArrowUpToLine} label="Chiều cao làm việc" value={vehicle.workHeight} unit="m" highlight />
-                {/* 8 ô 2 cột: hãng / năm / động cơ trước, rồi thông số vận hành */}
+                {/* 8 ô 2 cột: hãng / năm / động cơ trước, rồi thông số vận hành. */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <SpecTile icon={Factory} label="Hãng sản xuất" value={vehicle.manufacturer} />
                   <SpecTile icon={CalendarDays} label="Năm sản xuất" value={vehicle.manufactureYear} />
@@ -1152,17 +1158,27 @@ export default function VehicleDetailPage() {
                   </>
                 )}
 
+                {/* Người sở hữu / giá mua có thể bị che theo vai trò (BE trả null) → InfoField hiện ****** */}
                 <InfoSectionTitle className="mb-3">Mua &amp; sở hữu</InfoSectionTitle>
                 <div className="grid grid-cols-2 gap-x-8 gap-y-3">
-                  <InfoField label="Người sở hữu" value={vehicle.ownerName} wide />
-                  <InfoField label="Ngày mua" value={vehicle.purchaseDate ? formatDate(toDateOnly(vehicle.purchaseDate)) : undefined} />
+                  <InfoField
+                    label="Người sở hữu"
+                    value={vehicle.ownerName}
+                    wide
+                    hiddenField={HIDDEN_FIELDS.vehicles.ownerName}
+                  />
+                  <InfoField
+                    label="Ngày mua"
+                    value={vehicle.purchaseDate ? formatDate(toDateOnly(vehicle.purchaseDate)) : undefined}
+                  />
                   <InfoField
                     label="Giá mua"
                     value={vehicle.purchasePrice != null ? formatCurrency(vehicle.purchasePrice) : undefined}
+                    hiddenField={HIDDEN_FIELDS.vehicles.purchasePrice}
                   />
                 </div>
-
                 <Separator className="my-4" />
+
                 <InfoSectionTitle className="mb-3">Theo dõi</InfoSectionTitle>
                 <div className="grid grid-cols-2 gap-x-8 gap-y-3">
                   <InfoField label="Ngày tạo" value={formatDate(vehicle.createdAt)} />
@@ -1239,49 +1255,49 @@ export default function VehicleDetailPage() {
 
             {/* Card vị trí */}
             <div className="overflow-hidden rounded-lg border border-border bg-bg-card xl:col-span-2">
-              <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <span className="font-medium text-text-primary">Vị trí</span>
-                {canChangeStatus && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="cursor-pointer"
-                    onClick={updateLocationFromDevice}
-                    disabled={locating || locationMutation.isPending}
-                  >
-                    {locating || locationMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                    ) : (
-                      <LocateFixed className="h-4 w-4 mr-1" />
-                    )}
-                    Lấy vị trí hiện tại
-                  </Button>
-                )}
-              </div>
-              <div className="p-5">
-              {hasLocation ? (
-                <div className="flex items-center gap-3">
-                  <MapPin className="h-8 w-8 text-primary shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <a
-                      href={`https://www.google.com/maps?q=${vehicle.lat},${vehicle.lng}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[length:var(--fs-base)] font-medium text-primary hover:underline cursor-pointer"
-                    >
-                      {vehicle.lat}, {vehicle.lng}
-                    </a>
-                    <p className="text-[length:var(--fs-sm)] text-text-secondary">
-                      Cập nhật: {formatDateTime(vehicle.locationUpdatedAt)}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-[length:var(--fs-base)] text-text-secondary">
-                  Chưa có vị trí
-                </p>
+            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
+              <span className="font-medium text-text-primary">Vị trí</span>
+              {canChangeStatus && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="cursor-pointer"
+                  onClick={updateLocationFromDevice}
+                  disabled={locating || locationMutation.isPending}
+                >
+                  {locating || locationMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  ) : (
+                    <LocateFixed className="h-4 w-4 mr-1" />
+                  )}
+                  Lấy vị trí hiện tại
+                </Button>
               )}
+            </div>
+            <div className="p-5">
+            {hasLocation ? (
+              <div className="flex items-center gap-3">
+                <MapPin className="h-8 w-8 text-primary shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={`https://www.google.com/maps?q=${vehicle.lat},${vehicle.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[length:var(--fs-base)] font-medium text-primary hover:underline cursor-pointer"
+                  >
+                    {vehicle.lat}, {vehicle.lng}
+                  </a>
+                  <p className="text-[length:var(--fs-sm)] text-text-secondary">
+                    Cập nhật: {formatDateTime(vehicle.locationUpdatedAt)}
+                  </p>
+                </div>
               </div>
+            ) : (
+              <p className="text-[length:var(--fs-base)] text-text-secondary">
+                Chưa có vị trí
+              </p>
+            )}
+            </div>
             </div>
           </div>
         </TabsContent>

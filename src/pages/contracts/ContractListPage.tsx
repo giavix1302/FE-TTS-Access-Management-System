@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePermission } from "@/hooks/usePermission";
+import { DataScopeNotice } from "@/components/shared/DataScopeNotice";
 import { useQuery } from "@tanstack/react-query";
 import { CreateContractDialog } from "@/pages/contracts/components/CreateContractDialog";
 import { ContractExpiredChip } from "@/pages/contracts/components/ContractExpiredChip";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import { type ColumnDef, type PaginationState } from "@tanstack/react-table";
 import { Plus, CalendarIcon, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,13 +26,14 @@ import { FilterToolbar } from "@/components/shared/FilterToolbar";
 import { getContracts } from "@/api/contracts.api";
 import { getCustomers } from "@/api/customers.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { daysUntil, formatCurrency, formatDate } from "@/utils/format";
+import { daysUntil, formatMoney, formatDate } from "@/utils/format";
 import { useDebounce } from "@/hooks/useDebounce";
 import {
   getContractStatusBadge,
   CONTRACT_STATUS_OPTIONS,
 } from "@/constants/contractStatus";
 import type { ContractListItem } from "@/types/contract.types";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 
 const CUSTOMER_TYPE_LABELS: Record<string, string> = {
   individual: "Cá nhân",
@@ -39,10 +42,29 @@ const CUSTOMER_TYPE_LABELS: Record<string, string> = {
 
 const PAGE_SIZE = 10;
 
+// Ô "Thời gian" đỏ khi HĐ đang thực hiện mà còn ≤ 7 ngày là đến ngày kết thúc (hoặc đã quá).
+// `reason` = nội dung tooltip giải thích vì sao đỏ. HĐ đã hết hạn thì không cần (đã có chip "Hết hạn" bên cạnh)
+function getNearEnd(c: { status: string; endDate?: string; isExpired?: boolean }): { isNearEnd: boolean; reason?: string } {
+  if (c.status !== "active" || !c.endDate) return { isNearEnd: false };
+  const days = daysUntil(c.endDate);
+  if (days > 7) return { isNearEnd: false };
+  if (c.isExpired) return { isNearEnd: true };
+  const endText = formatDate(c.endDate);
+  return {
+    isNearEnd: true,
+    reason:
+      days <= 0
+        ? `Hôm nay là ngày kết thúc hợp đồng (${endText})`
+        : `Sắp hết hạn: còn ${days} ngày là đến ngày kết thúc (${endText})`,
+  };
+}
+
 // ─── ContractListPage ─────────────────────────────────────────────────────────
 export default function ContractListPage() {
   const navigate = useNavigate();
-  const { hasPermission } = usePermission();
+  const { hasPermission, isFieldHidden } = usePermission();
+  // Tổng tiền HĐ bị ẩn theo vai trò → cột "Giá trị" hiện ****** (BE trả null, đừng hiện 0 ₫)
+  const hideTotal = isFieldHidden(HIDDEN_FIELDS.contracts.totals);
   const canCreate = hasPermission("contracts.create");
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -85,7 +107,7 @@ export default function ContractListPage() {
         search: debouncedSearch || undefined,
         status: statusFilter || undefined,
         is_expired: expiredFilter || undefined,
-        customer_id: customerFilter ? Number(customerFilter) : undefined,
+        customer_id: customerFilter || undefined,
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
         page,
@@ -155,20 +177,22 @@ export default function ContractListPage() {
       cell: ({ row }) => {
         const c = row.original;
         // HĐ chưa gán xe → không có endDate
-        const isNearEnd =
-          c.status === "active" && !!c.endDate && daysUntil(c.endDate) <= 7;
+        const { isNearEnd, reason: nearEndReason } = getNearEnd(c);
+        const chip = (
+          <span
+            className={`inline-flex items-center gap-1 rounded-full text-xs px-2.5 py-1 ${
+              isNearEnd
+                ? "bg-error-light text-error border border-error"
+                : "bg-primary-light text-primary"
+            }`}
+          >
+            <CalendarIcon size={10} />
+            <DateRange from={c.startDate} to={c.endDate} iconSize={12} />
+          </span>
+        );
         return (
           <div className="space-y-1">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full text-xs px-2.5 py-1 ${
-                isNearEnd
-                  ? "bg-error-light text-error border border-error"
-                  : "bg-primary-light text-primary"
-              }`}
-            >
-              <CalendarIcon size={10} />
-              <DateRange from={c.startDate} to={c.endDate} iconSize={12} />
-            </span>
+            {nearEndReason ? <AppTooltip content={nearEndReason}>{chip}</AppTooltip> : chip}
           </div>
         );
       },
@@ -190,15 +214,15 @@ export default function ContractListPage() {
       ),
     },
     {
-      id: "total_amount",
-      header: "Giá trị",
-      size: 140,
-      cell: ({ row }) => (
-        <span className="font-medium text-text-primary">
-          {formatCurrency(row.original.totalAmount)}
-        </span>
-      ),
-    },
+            id: "total_amount",
+            header: "Giá trị",
+            size: 140,
+            cell: ({ row }) => (
+              <span className="font-medium text-text-primary">
+                {hideTotal ? HIDDEN_VALUE_MASK : formatMoney(row.original.totalAmount)}
+              </span>
+            ),
+          } satisfies ColumnDef<ContractListItem>,
     {
       id: "status",
       header: "Trạng thái",
@@ -237,6 +261,8 @@ export default function ContractListPage() {
           ) : undefined
         }
       />
+
+      <DataScopeNotice kind="contracts" />
 
       <FilterToolbar
         search={search}
@@ -325,7 +351,7 @@ export default function ContractListPage() {
             <SelectContent>
               <SelectItem value="_all">Tất cả khách hàng</SelectItem>
               {(customersRes?.data ?? []).map(
-                (customer: { id: number; displayName: string }) => (
+                (customer: { id: string; displayName: string }) => (
                   <SelectItem key={customer.id} value={String(customer.id)}>
                     {customer.displayName}
                   </SelectItem>
@@ -444,10 +470,7 @@ export default function ContractListPage() {
             contracts.map((c) => {
               const { label: statusLabel, className: statusClass } =
                 getContractStatusBadge(c.status);
-              const isNearEnd =
-                c.status === "active" &&
-                !!c.endDate &&
-                daysUntil(c.endDate) <= 7;
+              const { isNearEnd, reason: nearEndReason } = getNearEnd(c);
               return (
                 <div
                   key={c.id}
@@ -481,22 +504,26 @@ export default function ContractListPage() {
                       {CUSTOMER_TYPE_LABELS[c.customer.customerType] ??
                         c.customer.customerType}
                     </span>
-                    <span
-                      className={`rounded-full text-[10px] px-2 py-0.5 flex items-center gap-1 ${
-                        isNearEnd
-                          ? "bg-error-light text-error border border-error"
-                          : "bg-primary-light text-primary"
-                      }`}
-                    >
-                      <CalendarIcon size={9} />
-                      <DateRange from={c.startDate} to={c.endDate} iconSize={10} />
-                    </span>
+                    <AppTooltip content={nearEndReason}>
+                      <span
+                        className={`rounded-full text-[10px] px-2 py-0.5 flex items-center gap-1 ${
+                          isNearEnd
+                            ? "bg-error-light text-error border border-error"
+                            : "bg-primary-light text-primary"
+                        }`}
+                      >
+                        <CalendarIcon size={9} />
+                        <DateRange from={c.startDate} to={c.endDate} iconSize={10} />
+                      </span>
+                    </AppTooltip>
                     <span className="rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5">
                       {c.vehicleCount} xe
                     </span>
-                    <span className="rounded-full bg-primary-light text-primary text-[10px] px-2 py-0.5 font-semibold">
-                      {formatCurrency(c.totalAmount)}
-                    </span>
+                    {(hideTotal || c.totalAmount != null) && (
+                      <span className="rounded-full bg-primary-light text-primary text-[10px] px-2 py-0.5 font-semibold">
+                        {hideTotal ? HIDDEN_VALUE_MASK : formatMoney(c.totalAmount)}
+                      </span>
+                    )}
                   </div>
                 </div>
               );

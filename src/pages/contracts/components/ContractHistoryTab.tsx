@@ -10,9 +10,9 @@ import { QUERY_KEYS } from "@/utils/queryKeys";
 
 const PAGE_SIZE = 20;
 
-export function ContractHistoryTab({ contractId }: { contractId: number }) {
+export function ContractHistoryTab({ contractId }: { contractId: string }) {
   const [pageIndex, setPageIndex] = useState(0);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: QUERY_KEYS.contracts.history(contractId, pageIndex + 1),
     queryFn: () => getContractHistoryGroups(contractId, { page: pageIndex + 1, page_size: PAGE_SIZE }),

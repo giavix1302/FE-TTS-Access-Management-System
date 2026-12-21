@@ -36,6 +36,9 @@ import { QUERY_KEYS } from '@/utils/queryKeys'
 import { formatCurrency, formatDate, formatDateTime, toDateOnly } from '@/utils/format'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
+import { usePermission } from '@/hooks/usePermission'
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from '@/constants/hiddenFields'
+import { HiddenFieldNote } from '@/components/shared/HiddenFieldNote'
 import { applyApiErrors, getApiError, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import type { ContractStatus, ContractVehicle, CreatableIncidentType, Incident, IncidentType, ChargedTo } from '@/types/contract.types'
 
@@ -71,7 +74,7 @@ const CHARGED_TO_OPTIONS: { value: ChargedTo; label: string }[] = [
 const emptyToNull = (v: unknown) => (v === '' || v == null ? null : Number(v))
 
 const incidentCreateSchema = z.object({
-  contractVehicleId: z.number({ error: 'Bắt buộc chọn xe' }).min(1, 'Bắt buộc chọn xe'),
+  contractVehicleId: z.string({ error: 'Bắt buộc chọn xe' }).min(1, 'Bắt buộc chọn xe'),
   incidentDate: z.string({ error: 'Bắt buộc chọn ngày sự cố' }).min(1, 'Bắt buộc chọn ngày sự cố'),
   incidentType: z.enum(['replacement', 'repair_onsite'], { error: 'Bắt buộc chọn loại sự cố' }),
   description: z.string({ error: 'Bắt buộc nhập mô tả' }).trim().min(1, 'Bắt buộc nhập mô tả').max(1000),
@@ -101,7 +104,7 @@ function IncidentDialog({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  contractId: number
+  contractId: string
   contractVehicles: ContractVehicle[]
   editItem?: Incident
 }) {
@@ -249,6 +252,8 @@ function IncidentDialog({
                   {editForm.formState.errors.costAmount && (
                     <p className="text-xs text-error">{editForm.formState.errors.costAmount.message}</p>
                   )}
+                  {/* Chi phí bị ẩn theo vai trò: ô trống → gửi null = giữ nguyên */}
+                  <HiddenFieldNote field={HIDDEN_FIELDS.incidents.costAmount} />
                 </div>
               </div>
               <div className="space-y-1">
@@ -302,11 +307,11 @@ function IncidentDialog({
                   control={createForm.control}
                   name="contractVehicleId"
                   render={({ field }) => (
-                    <Select value={field.value?.toString() ?? ''} onValueChange={(v) => field.onChange(Number(v))}>
+                    <Select value={field.value ?? ''} onValueChange={field.onChange}>
                       <SelectTrigger className="cursor-pointer"><SelectValue placeholder="Chọn xe" /></SelectTrigger>
                       <SelectContent>
                         {contractVehicles.filter(canReportIncident).map((cv) => (
-                          <SelectItem key={cv.id} value={cv.id.toString()}>{cv.vehicle.model} · {cv.vehicle.serialNumber}</SelectItem>
+                          <SelectItem key={cv.id} value={cv.id}>{cv.vehicle.model} · {cv.vehicle.serialNumber}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -477,13 +482,21 @@ function IncidentMeta({ label, children }: { label: string; children: ReactNode 
 }
 
 interface IncidentsTabProps {
-  contractId: number
+  contractId: string
   contractStatus: ContractStatus
   contractVehicles: ContractVehicle[]
   canEdit: boolean
+  /** HĐ đã đóng nằm ngoài phạm vi contracts.update (useContractScope) */
+  scopeReason?: string
 }
 
-export function IncidentsTab({ contractId, contractStatus, contractVehicles, canEdit }: IncidentsTabProps) {
+export function IncidentsTab({ contractId, contractStatus, contractVehicles, canEdit, scopeReason }: IncidentsTabProps) {
+  // Chi phí bị ẩn theo vai trò (contract_incidents.cost_amount): BE trả null → hiện ******, không hiện "—" như chưa nhập
+  const { isFieldHidden } = usePermission()
+  const hideCost = isFieldHidden(HIDDEN_FIELDS.incidents.costAmount)
+  const columns = hideCost
+    ? INCIDENT_COLUMNS.map((c) => (c.id === 'cost' ? { ...c, cell: () => HIDDEN_VALUE_MASK } : c))
+    : INCIDENT_COLUMNS
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Incident | undefined>()
   const [detailItem, setDetailItem] = useState<Incident | undefined>()
@@ -495,7 +508,7 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
   const incidents: Incident[] = data?.data ?? []
   const reportableVehicles = contractVehicles.filter(canReportIncident)
   // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng (BE chặn sự cố, CONTRACT_NOT_ACTIVE) → nút mờ + lý do
-  const lockedReason = getContractLockedReason(contractStatus)
+  const lockedReason = getContractLockedReason(contractStatus, scopeReason)
   const addBlockedReason =
     lockedReason ?? (reportableVehicles.length === 0 ? 'Chỉ ghi sự cố cho xe đã xuất bãi và chưa trả' : undefined)
 
@@ -530,7 +543,7 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
       ) : (
         <>
           <div className="hidden sm:block">
-            <DataTable columns={INCIDENT_COLUMNS} data={incidents} onRowClick={setDetailItem} noWrap />
+            <DataTable columns={columns} data={incidents} onRowClick={setDetailItem} noWrap />
           </div>
           <div className="flex flex-col gap-3 sm:hidden">
             {incidents.map((item) => (
@@ -577,7 +590,7 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
                   {detailItem.downtimeDays != null ? `${detailItem.downtimeDays} ngày` : '—'}
                 </IncidentMeta>
                 <IncidentMeta label="Chi phí">
-                  {detailItem.costAmount != null ? formatCurrency(detailItem.costAmount) : '—'}
+                  {hideCost ? HIDDEN_VALUE_MASK : detailItem.costAmount != null ? formatCurrency(detailItem.costAmount) : '—'}
                 </IncidentMeta>
                 <IncidentMeta label="Bên chịu chi phí">
                   {CHARGED_TO_OPTIONS.find((o) => o.value === detailItem.chargedTo)?.label ?? '—'}

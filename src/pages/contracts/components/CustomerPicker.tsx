@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 // Không truyền `onOpenCreateModal` → ẩn nút "Thêm khách hàng mới" (báo giá truyền khi có quyền customers.create)
 
 export interface CustomerOption {
-  id: number;
+  id: string;
   customerType: "business" | "individual";
   displayName: string;
   shortName?: string | null;
@@ -25,8 +25,8 @@ export function CustomerPicker({
   onOpenCreateModal,
   fallbackOptions,
 }: {
-  value: number | undefined;
-  onChange: (id: number) => void;
+  value: string | undefined;
+  onChange: (id: string) => void;
   error?: string;
   /** Không truyền → không có nút "Thêm khách hàng mới" */
   onOpenCreateModal?: () => void;

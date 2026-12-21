@@ -29,7 +29,7 @@ export interface FileCardProps {
   fileName: string;
   url: string;
   /** Document id — when set, preview fetches a fresh SAS URL before opening (avoids expired-URL blank preview) */
-  documentId?: number;
+  documentId?: string;
   /** File size in bytes — omit to hide */
   fileSize?: number;
   /** ISO date string — omit to hide */

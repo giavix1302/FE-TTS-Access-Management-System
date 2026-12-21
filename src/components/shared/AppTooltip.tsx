@@ -5,11 +5,17 @@ interface AppTooltipProps {
   /** Rỗng = không có tooltip, trả về nguyên children */
   content?: ReactNode;
   side?: "top" | "right" | "bottom" | "left";
-  /** Chỉ hiện khi chữ của children đang bị cắt "..." (children có class `truncate`) */
+  /** Chỉ hiện khi chữ của children đang bị cắt "..." (children có class `truncate` hoặc `line-clamp-*`) */
   onlyWhenTruncated?: boolean;
   /** Một phần tử nhận được ref và props (button, a, span...) */
   children: ReactElement<{ disabled?: boolean }>;
 }
+
+// `truncate` cắt theo chiều ngang, `line-clamp-*` cắt theo chiều dọc
+const isTruncated = (el: HTMLElement) =>
+  getComputedStyle(el).webkitLineClamp === "none"
+    ? el.scrollWidth > el.clientWidth
+    : el.scrollHeight > el.clientHeight + 1;
 
 function TruncatedTooltip({ content, side, children }: Omit<AppTooltipProps, "onlyWhenTruncated">) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -22,7 +28,7 @@ function TruncatedTooltip({ content, side, children }: Omit<AppTooltipProps, "on
       // Đo lúc hover thay vì lúc render: độ rộng ô đổi theo màn hình và dữ liệu
       onOpenChange={(next) => {
         const el = triggerRef.current;
-        setOpen(next && !!el && el.scrollWidth > el.clientWidth);
+        setOpen(next && !!el && isTruncated(el));
       }}
     >
       <TooltipTrigger asChild ref={triggerRef}>

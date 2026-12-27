@@ -1,4 +1,5 @@
 import axiosInstance from "@/api/axios";
+import { withMimeType } from "@/utils/fileValidation";
 import type {
   ContractDocument,
   ExtractDocumentType,
@@ -33,7 +34,7 @@ export interface UploadDocumentPayload {
 
 export const uploadDocument = ({ file, doc_type, note, is_temp }: UploadDocumentPayload): Promise<ContractDocument> => {
   const form = new FormData();
-  form.append("files", file);
+  form.append("files", withMimeType(file));
   form.append("doc_type", doc_type);
   if (note) form.append("note", note);
   if (is_temp) form.append("is_temp", "true");

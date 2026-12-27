@@ -7,6 +7,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // .env dùng VITE_API_BASE_URL=/api/v1 (cùng origin) → chuyển sang BE local
+    proxy: {
+      "/api": "http://localhost:5062",
+    },
   },
   resolve: {
     alias: {

@@ -1,4 +1,5 @@
 import axiosInstance from "@/api/axios";
+import { withMimeType } from "@/utils/fileValidation";
 import type { ApiResponse } from "@/types/common.types";
 import type {
   CreateExpenseCategoryInput,
@@ -57,6 +58,6 @@ export const deleteExpense = (id: string): Promise<void> =>
 export const uploadExpenseFiles = (docType: ExpenseDocType, files: File[]): Promise<ExpenseFile[]> => {
   const form = new FormData();
   form.append("doc_type", docType);
-  files.forEach((f) => form.append("files", f));
+  files.forEach((f) => form.append("files", withMimeType(f)));
   return axiosInstance.post("/expenses/files", form, { timeout: 120000 }).then((r) => r.data.data);
 };

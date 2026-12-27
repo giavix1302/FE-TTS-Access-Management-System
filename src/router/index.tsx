@@ -30,6 +30,8 @@ import QuotationTemplatesPage from "@/pages/quotation-templates/QuotationTemplat
 import ExpenseListPage from "@/pages/expenses/ExpenseListPage";
 import ExpenseDetailPage from "@/pages/expenses/ExpenseDetailPage";
 import ExpenseCategoriesPage from "@/pages/expense-categories/ExpenseCategoriesPage";
+import DrivePage from "@/pages/drive/DrivePage";
+import DriveTrashPage from "@/pages/drive/DriveTrashPage";
 import PublicQuotationPage from "@/pages/share/PublicQuotationPage";
 import ComingSoonPage from "@/pages/coming-soon/ComingSoonPage";
 import NotFoundPage from "@/pages/not-found/NotFoundPage";
@@ -63,6 +65,8 @@ export const router = createBrowserRouter([
       { path: "expenses", element: <ExpenseListPage /> },
       { path: "expenses/:id", element: <RemountOnId><ExpenseDetailPage /></RemountOnId> },
       { path: "expense-categories", element: <ExpenseCategoriesPage /> },
+      { path: "drive", element: <DrivePage /> },
+      { path: "drive/trash", element: <DriveTrashPage /> },
       { path: "customers", element: <CustomerListPage /> },
       { path: "customers/:id", element: <CustomerDetailPage /> },
       { path: "contacts", element: <ContactListPage /> },

@@ -25,6 +25,15 @@ const EXTENSION_MIME: Record<string, string> = {
 export const resolveMimeType = (file: File): string =>
   file.type || EXTENSION_MIME[file.name.split(".").pop()?.toLowerCase() ?? ""] || "";
 
+/**
+ * File sẵn sàng để đưa vào FormData. BE phân biệt DOCX / XLSX (đều là ZIP) bằng Content-Type của phần file, nên file có
+ * type rỗng phải được gán lại — gửi file thô sẽ bị 400 INVALID_FILE_TYPE dù FE kiểm tra đạt.
+ */
+export const withMimeType = (file: File): File => {
+  const type = resolveMimeType(file);
+  return file.type || !type ? file : new File([file], file.name, { type, lastModified: file.lastModified });
+};
+
 export const MAX_UPLOAD_SIZE_MB = 20;
 const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
 

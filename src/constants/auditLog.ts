@@ -54,6 +54,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   expenses: "Chi phí",
   expense_categories: "Loại chi phí",
   expense_documents: "File của khoản chi",
+  drive_nodes: "Kho tài liệu",
+  drive_links: "Tài liệu khác",
   documents: "Tệp đính kèm",
   bank_accounts: "Tài khoản ngân hàng",
   company_settings: "Thông tin công ty",
@@ -257,6 +259,17 @@ export const AUDIT_FIELD_LABELS: Record<string, Record<string, string>> = {
     expense_id: "Khoản chi (id)",
     document_id: "File (id)",
   },
+  drive_nodes: {
+    kind: "Loại",
+    parent_id: "Thư mục chứa (id)",
+    document_id: "File (id)",
+    deleted_by: "Người xóa (id)",
+    deleted_root_id: "Xóa cùng mục (id)",
+  },
+  drive_links: {
+    contract_id: "Hợp đồng (id)",
+    node_id: "Tài liệu trong kho (id)",
+  },
   users: {
     password_hash: "Mật khẩu",
   },
@@ -343,6 +356,7 @@ const ENUM_LABELS: Record<string, Record<string, Record<string, string>>> = {
   notification_rules: {
     type: Object.fromEntries(Object.entries(NOTIFICATION_TYPE_CONFIG).map(([k, v]) => [k, v.fullLabel])),
   },
+  drive_nodes: { kind: { folder: "Thư mục", file: "File" } },
   contracts: { status: CONTRACT_STATUS_LABELS },
   contract_status_logs: { from_status: CONTRACT_STATUS_LABELS, to_status: CONTRACT_STATUS_LABELS },
   vehicles: { status: VEHICLE_STATUS_LABELS, vehicle_type: VEHICLE_TYPE_LABELS },

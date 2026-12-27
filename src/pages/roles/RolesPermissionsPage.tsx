@@ -61,6 +61,7 @@ const MODULE_LABEL: Record<string, string> = {
   quotation_templates: "Mẫu báo giá",
   expenses:            "Chi phí",
   expense_categories:  "Loại chi phí",
+  drive:               "Kho tài liệu",
   dashboard:           "Tổng quan",
   notifications:       "Thông báo",
   company:             "Cài đặt công ty",

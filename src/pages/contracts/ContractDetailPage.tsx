@@ -34,6 +34,7 @@ import { AddendumsTab } from "@/pages/contracts/components/AddendumsTab";
 import { AcceptanceTab } from "@/pages/contracts/components/AcceptanceTab";
 import { InvoicesTab } from "@/pages/contracts/components/InvoicesTab";
 import { IncidentsTab } from "@/pages/contracts/components/IncidentsTab";
+import { DriveLinksTab } from "@/pages/contracts/components/DriveLinksTab";
 import { ContractHistoryTab } from "@/pages/contracts/components/ContractHistoryTab";
 import {
   getContractById,
@@ -384,6 +385,7 @@ export default function ContractDetailPage() {
   const canCancel = hasPermission("contracts.delete");
   const canFinance = hasPermission("contracts.finance");
   const canViewAudit = hasPermission("audit.view");
+  const canViewDrive = hasPermission("drive.view");
   const canViewCustomer = hasPermission("customers.view");
 
   const [activeTab, setActiveTab] = useState("contract");
@@ -575,6 +577,7 @@ export default function ContractDetailPage() {
                 disabledReason: financeScopeReason,
               }] : []),
               { value: "incidents", label: "Sự cố" },
+              ...(canViewDrive ? [{ value: "drive", label: "Tài liệu khác" }] : []),
               ...(canViewAudit ? [{ value: "history", label: "Lịch sử" }] : []),
             ] as { value: string; label: string; count?: number; disabledReason?: string }[]
           ).map((tab) => (
@@ -642,6 +645,11 @@ export default function ContractDetailPage() {
             scopeReason={updateScopeReason}
           />
         </TabsContent>
+        {canViewDrive && (
+          <TabsContent value="drive" className="mt-4">
+            <DriveLinksTab contractId={contractId} canEdit={canEdit} scopeReason={updateScopeReason} />
+          </TabsContent>
+        )}
         {canViewAudit && (
           <TabsContent value="history">
             <ContractHistoryTab contractId={contractId} />

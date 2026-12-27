@@ -21,6 +21,7 @@ import {
   Sparkles,
   Wallet,
   Tags,
+  FolderOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/shared/AppTooltip";
@@ -59,6 +60,12 @@ const NAV_BUSINESS: NavItem[] = [
     icon: Wallet,
     to: "/expenses",
     guard: (_roles, permissions) => permissions.includes("expenses.view"),
+  },
+  {
+    label: "Kho tài liệu",
+    icon: FolderOpen,
+    to: "/drive",
+    guard: (_roles, permissions) => permissions.includes("drive.view"),
   },
   {
     label: "Danh mục dịch vụ",

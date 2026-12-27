@@ -90,5 +90,14 @@ export const QUERY_KEYS = {
     // Không truyền search = toàn bộ (ô chọn loại, bộ lọc)
     list: (search?: string) => ["expense-categories", "list", search ?? ""] as const,
   },
+  // Tài liệu gắn vào HĐ nằm chung nhánh: đổi tên / xóa / khôi phục trong kho đều đổi danh sách của HĐ
+  drive: {
+    all: ["drive"] as const,
+    folders: ["drive", "folders"] as const,
+    list: (params: object) => ["drive", "items", params] as const,
+    detail: (id: string) => ["drive", "detail", id] as const,
+    trash: (params: object) => ["drive", "trash", params] as const,
+    contractLinks: (contractId: string) => ["drive", "contract-links", contractId] as const,
+  },
   publicQuotation: (token: string) => ["public-quotation", token] as const,
 };

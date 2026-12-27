@@ -277,7 +277,7 @@ export function ServiceFormDialog({ open, onOpenChange, editTarget, services }: 
               </div>
               <Input
                 id="service-name"
-                placeholder="VD: Thuê xe nâng người"
+                placeholder="Thuê xe nâng người"
                 autoComplete="off"
                 aria-invalid={!!nameError}
                 className={nameError ? "border-error" : ""}

@@ -8,6 +8,7 @@ export const QUERY_KEYS = {
     profile: (id: string) => ["vehicles", id, "profile"] as const,
     statusLogs: (id: string) => ["vehicles", id, "status-logs"] as const,
     byQr: (code: string) => ["vehicles", "by-qr", code] as const,
+    documentBundle: (id: string) => ["vehicles", id, "document-bundle"] as const,
   },
   contracts: {
     all: ["contracts"] as const,
@@ -77,6 +78,17 @@ export const QUERY_KEYS = {
     all: ["quotation-templates"] as const,
     list: () => ["quotation-templates", "list"] as const,
     variables: () => ["quotation-templates", "variables"] as const,
+  },
+  expenses: {
+    all: ["expenses"] as const,
+    lists: () => ["expenses", "list"] as const,
+    list: (params: object) => ["expenses", "list", params] as const,
+    detail: (id: string) => ["expenses", "detail", id] as const,
+  },
+  expenseCategories: {
+    all: ["expense-categories"] as const,
+    // Không truyền search = toàn bộ (ô chọn loại, bộ lọc)
+    list: (search?: string) => ["expense-categories", "list", search ?? ""] as const,
   },
   publicQuotation: (token: string) => ["public-quotation", token] as const,
 };

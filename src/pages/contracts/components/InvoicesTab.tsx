@@ -4,21 +4,19 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Pencil, Trash2, Plus, CalendarIcon } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { ConfirmModal } from '@/components/shared/ConfirmModal'
 import { DatePicker } from '@/components/shared/DatePicker'
-import { EmptyState } from '@/components/shared/EmptyState'
+import { RecordAmounts, RecordCreatedBy, RecordDetailBody, RecordDetailHeader, RecordDetailRow, RecordMasterDetail } from '@/components/shared/RecordMasterDetail'
 import { FileCard } from '@/components/shared/FileCard'
 import { CurrencyInput } from '@/components/shared/CurrencyInput'
 import { MobileTwoColDialog } from '@/components/shared/MobileTwoColDialog'
 import { DocumentExtractButton } from '@/components/shared/DocumentExtractButton'
-import { AppTooltip } from '@/components/shared/AppTooltip'
 import { getInvoices, createInvoice, updateInvoice, deleteInvoice } from '@/api/contracts.api'
 import { uploadDocument } from '@/api/documents.api'
 import { getCompanySettings } from '@/api/company.api'
@@ -94,11 +92,14 @@ function InvoiceDialog({
   onOpenChange,
   contractId,
   editItem,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   contractId: string
   editItem?: Invoice
+  /** Thêm xong → mở luôn bản ghi vừa tạo ở phần chi tiết */
+  onCreated: (id?: string) => void
 }) {
   const queryClient = useQueryClient()
   const isEdit = !!editItem
@@ -180,6 +181,7 @@ function InvoiceDialog({
     if (!v) {
       reset(); setDocFile(null); setUploadedDoc(null)
       uploadSeq.current++
+      setExtracting(false)
       setUploading(false)
     }
     onOpenChange(v)
@@ -189,6 +191,7 @@ function InvoiceDialog({
   // đặc biệt cần cho DOCX/XLSX vốn chỉ xem trước được qua Office Viewer (cần URL công khai truy cập được).
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current
+    setExtracting(false)
     setDocFile(f)
     setUploadedDoc(null)
     if (!f) {
@@ -227,10 +230,11 @@ function InvoiceDialog({
             totalAmount: payload.totalAmount!,
           })
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       // amountPaid của summary = tổng totalAmount hóa đơn → contracts.all (prefix) refetch cả summary
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
       toast.success(isEdit ? 'Đã cập nhật hóa đơn' : 'Đã thêm hóa đơn')
+      if (!isEdit) onCreated(res?.data?.id)
       handleClose(false)
     },
     onError: (err) => {
@@ -278,6 +282,7 @@ function InvoiceDialog({
           docType="invoice"
           disabled={uploading}
           onBusyChange={setExtracting}
+          seqRef={uploadSeq}
           onExtract={(fields) => {
             if (fields.invoiceSymbol !== undefined) setValue('invoiceSymbol', fields.invoiceSymbol)
             if (fields.invoiceNumber !== undefined) setValue('invoiceNumber', fields.invoiceNumber)
@@ -407,6 +412,7 @@ export function InvoicesTab({ contractId, canEdit }: InvoicesTabProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Invoice | undefined>()
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string>()
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'invoices'],
@@ -428,105 +434,77 @@ export function InvoicesTab({ contractId, canEdit }: InvoicesTabProps) {
   const openEdit = (item: Invoice) => { setEditingItem(item); setDialogOpen(true) }
 
   return (
-    <div className="mt-4 rounded-lg border border-border bg-bg-card p-5">
-      {canEdit && (
-        <div className="flex items-center justify-end mb-4">
-          <Button variant="outline" size="sm" onClick={openAdd} className="cursor-pointer">
-            <Plus size={14} />
-            Thêm hóa đơn
-          </Button>
-        </div>
-      )}
+    <>
+      <RecordMasterDetail
+        items={invoices}
+        isLoading={isLoading}
+        emptyText="Chưa có hóa đơn nào"
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        action={
+          canEdit && (
+            <Button variant="outline" size="sm" onClick={openAdd} className="cursor-pointer">
+              <Plus size={14} />
+              Thêm hóa đơn
+            </Button>
+          )
+        }
+        columns={[
+          {
+            header: 'Số hóa đơn',
+            width: 'minmax(0,1.2fr)',
+            cell: (item) => item.invoiceNumber || <span className="text-warning">Chưa có số</span>,
+          },
+          { header: 'Ký hiệu', cell: (item) => item.invoiceSymbol || <span className="text-warning">Chưa có</span> },
+          { header: 'Ngày hóa đơn', cell: (item) => formatDate(toDateOnly(item.invoiceDate)) },
+          {
+            header: 'Tổng tiền',
+            width: 'minmax(0,1.2fr)',
+            align: 'right',
+            cell: (item) => (isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)),
+          },
+        ]}
+        renderDetail={(item) => (
+          <>
+            <RecordDetailHeader
+              // BE bỏ key khi null → so `!` chứ không `=== null`
+              title={
+                item.invoiceNumber ? (
+                  `Hóa đơn số ${item.invoiceNumber}`
+                ) : (
+                  <Badge variant="outline" className="border-warning text-warning">Chưa có số HĐ</Badge>
+                )
+              }
+              edit={canEdit ? { label: 'Chỉnh sửa hóa đơn', onClick: () => openEdit(item) } : undefined}
+              remove={canEdit ? { label: 'Xóa hóa đơn', onClick: () => setDeletingId(item.id) } : undefined}
+            />
 
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-24 rounded-lg" />)}
-        </div>
-      ) : !invoices || invoices.length === 0 ? (
-        <EmptyState description="Chưa có hóa đơn nào" />
-      ) : (
-        <div className="space-y-3">
-          {invoices.map((item) => (
-            <div key={item.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
-              {/* Header: định danh hóa đơn + thao tác */}
-              <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  {/* BE bỏ key khi null → so `!` chứ không `=== null` */}
-                  {!item.invoiceNumber ? (
-                    <Badge variant="outline" className="border-warning text-warning">Chưa có số HĐ</Badge>
-                  ) : (
-                    <p className="min-w-0 break-words font-semibold text-text-primary">Hóa đơn số {item.invoiceNumber}</p>
-                  )}
-                  {item.invoiceSymbol ? (
-                    <span className="text-sm text-text-secondary">Ký hiệu {item.invoiceSymbol}</span>
-                  ) : (
-                    <Badge variant="outline" className="border-warning text-warning">Chưa có ký hiệu</Badge>
-                  )}
-                  <span className="inline-flex items-center gap-1 text-sm text-text-secondary">
-                    <CalendarIcon size={14} />
-                    {formatDate(toDateOnly(item.invoiceDate))}
-                  </span>
-                </div>
-                {canEdit && (
-                  <div className="flex flex-none items-center gap-0.5">
-                    <AppTooltip content="Chỉnh sửa hóa đơn">
-                      <Button variant="ghost" size="sm" aria-label="Chỉnh sửa hóa đơn" onClick={() => openEdit(item)} className="cursor-pointer h-8 w-8 p-0">
-                        <Pencil size={14} />
-                      </Button>
-                    </AppTooltip>
-                    <AppTooltip content="Xóa hóa đơn">
-                      <Button variant="ghost" size="sm" aria-label="Xóa hóa đơn" onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }} className="cursor-pointer h-8 w-8 p-0 hover:bg-error hover:text-white">
-                        <Trash2 size={14} />
-                      </Button>
-                    </AppTooltip>
-                  </div>
-                )}
-              </div>
-
-              {/* Thân card chia đôi: số tiền + ghi chú | file */}
-              <div className="grid grid-cols-1 md:grid-cols-2">
-                <div className="min-w-0 p-4">
-                  <dl className="grid grid-cols-3 gap-3">
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Trước thuế</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Thuế VAT</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Tổng tiền</dt>
-                      <dd className="mt-0.5 text-sm font-semibold text-primary">{isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}</dd>
-                    </div>
-                  </dl>
-                  {item.note && (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <p className="text-xs text-text-secondary">Ghi chú</p>
-                      <p className="mt-0.5 whitespace-pre-line break-words text-sm text-text-primary">{item.note}</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
-                  <p className="mb-2 text-xs text-text-secondary">File hóa đơn</p>
-                  <InvoiceFileCard
-                    invoice={item}
-                    contractId={contractId}
-                    canEdit={canEdit}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+            <RecordDetailBody
+              fileLabel="File hóa đơn"
+              file={<InvoiceFileCard invoice={item} contractId={contractId} canEdit={canEdit} />}
+            >
+              <dl className="divide-y divide-border">
+                <RecordDetailRow label="Ký hiệu" value={item.invoiceSymbol} />
+                <RecordDetailRow label="Ngày hóa đơn" value={formatDate(toDateOnly(item.invoiceDate))} />
+                <RecordDetailRow label="Ghi chú" value={item.note} />
+              </dl>
+              <RecordAmounts
+                total={isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}
+                subtotal={isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}
+                tax={isFieldHidden(IF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}
+              />
+              <RecordCreatedBy name={item.createdBy?.fullName} at={item.createdAt} />
+            </RecordDetailBody>
+          </>
+        )}
+      />
 
       <InvoiceDialog
         open={dialogOpen}
         onOpenChange={(v) => { setDialogOpen(v); if (!v) setEditingItem(undefined) }}
         contractId={contractId}
         editItem={editingItem}
+        onCreated={setSelectedId}
       />
 
       <ConfirmModal
@@ -539,6 +517,6 @@ export function InvoicesTab({ contractId, canEdit }: InvoicesTabProps) {
         loading={deleteMutation.isPending}
         onConfirm={() => deletingId !== null && deleteMutation.mutate(deletingId)}
       />
-    </div>
+    </>
   )
 }

@@ -108,8 +108,11 @@ export function InspectionSyncDialog({ vehicleId, record, file, onClose }: Recor
       }}
       compare={(documentId) => syncExtractInspection(vehicleId, record.id, documentId)}
       update={(body) => updateVehicleInspection(vehicleId, record.id, body)}
+      // File kiểm định có thông số xe đang trống → khối "Bổ sung thông tin xe", áp dụng = PUT /vehicles/{id}
+      applyVehicleFill={(body) => updateVehicle(vehicleId, body)}
       onApplied={() => {
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.inspection(vehicleId) });
+        // vehicles.all gồm cả kiểm định + chi tiết xe + danh sách (chiều cao làm việc) vừa được bổ sung
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard.all });
       }}
       canCompare={hasPermission("extract.use")}

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MobileTwoColDialog } from "@/components/shared/MobileTwoColDialog";
 import { ExtractSectionHeader, ExtractWarnings } from "@/components/shared/DocumentExtractButton";
+import { VehicleFillSection } from "@/components/shared/VehicleFillSection";
+import { buildVehicleFillBody, defaultVehicleFillSelection, type VehicleFillBody } from "@/utils/vehicleFill";
 import { getApiError, getApiErrorMessage } from "@/utils/apiError";
 import { formatCurrency } from "@/utils/format";
 import { formatSyncNumber, type SyncValueFormatter } from "@/utils/syncFormat";
@@ -444,6 +446,11 @@ export interface RecordSyncDialogProps {
   linesTitle?: string;
   /** Giới hạn định dạng khi chọn lại file trong dialog (lý lịch xe chỉ PDF). Mặc định 5 loại */
   acceptedTypes?: Record<string, string>;
+  /**
+   * Kiểm định: `PUT /vehicles/{id}` với thông số xe đã tick trong khối "Bổ sung thông tin xe" (`result.vehicleFill`).
+   * Không truyền → không hiện khối đó
+   */
+  applyVehicleFill?: (body: VehicleFillBody) => Promise<unknown>;
 }
 
 /**
@@ -470,6 +477,7 @@ export function RecordSyncDialog({
   renderExtra,
   linesTitle = "Dòng dịch vụ",
   acceptedTypes,
+  applyVehicleFill,
 }: RecordSyncDialogProps) {
   const [docFile, setDocFile] = useState<File | null>(null);
   const [prepared, setPrepared] = useState<PreparedSyncFile | null>(null);
@@ -478,6 +486,8 @@ export function RecordSyncDialog({
   const [unavailable, setUnavailable] = useState(false);
   const [result, setResult] = useState<RecordSyncResult | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Thông số xe tick trong khối "Bổ sung thông tin xe" (chỉ kiểm định) — tách khỏi `selected` vì ghi vào xe, không vào bản ghi
+  const [fillSelected, setFillSelected] = useState<Set<string>>(new Set());
   // Tăng khi chọn file / đóng dialog → bỏ kết quả upload hoặc so sánh cũ về muộn (tránh gửi nhầm documentId)
   const seqRef = useRef(0);
 
@@ -495,6 +505,7 @@ export function RecordSyncDialog({
       if (seq !== seqRef.current) return;
       setResult(res);
       setSelected(defaultSyncSelection(res));
+      setFillSelected(defaultVehicleFillSelection(res.vehicleFill));
     } catch (err) {
       if (seq !== seqRef.current) return;
       if (getApiError(err).code === "EXTRACT_DISABLED") setUnavailable(true);
@@ -512,6 +523,7 @@ export function RecordSyncDialog({
     setPrepared(null);
     setResult(null);
     setSelected(new Set());
+    setFillSelected(new Set());
     setComparing(false);
     setPreparing(true);
     try {
@@ -537,6 +549,11 @@ export function RecordSyncDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
+  // Số mục sẽ ghi: field / dòng của bản ghi + thông số xe (kiểm định)
+  const pickedCount =
+    selected.size +
+    (applyVehicleFill ? Object.keys(buildVehicleFillBody(result?.vehicleFill, fillSelected)).length : 0);
+
   const apply = useMutation({
     mutationFn: () =>
       applyRecordSync({
@@ -545,6 +562,7 @@ export function RecordSyncDialog({
         documentId: fileCommitted ? undefined : prepared?.documentId,
         update,
         lines,
+        vehicleFill: applyVehicleFill ? { selected: fillSelected, update: applyVehicleFill } : undefined,
       }),
     onSuccess: (outcome) => {
       if (!outcome.ok) {
@@ -571,7 +589,7 @@ export function RecordSyncDialog({
           ),
         });
       } else {
-        toast.success(selected.size === 0 ? "Đã thay file" : "Đã cập nhật theo file");
+        toast.success(pickedCount === 0 ? "Đã thay file" : "Đã cập nhật theo file");
       }
       handleClose();
     },
@@ -592,11 +610,11 @@ export function RecordSyncDialog({
     ? "Đang áp dụng..."
     : preparing
       ? "Đang tải file..."
-      : selected.size > 0 || fileCommitted
-        ? `Áp dụng${selected.size > 0 ? ` (${selected.size})` : ""}`
+      : pickedCount > 0 || fileCommitted
+        ? `Áp dụng${pickedCount > 0 ? ` (${pickedCount})` : ""}`
         : "Lưu file";
   // Phải chuẩn bị file xong mới có documentId để so sánh / gắn. File đã lưu sẵn → không tick gì thì không có gì để gửi
-  const submitDisabled = busy || !canApply || !prepared || (fileCommitted && selected.size === 0);
+  const submitDisabled = busy || !canApply || !prepared || (fileCommitted && pickedCount === 0);
   const compareDisabled = busy || unavailable || !prepared;
 
   // Field cùng nhóm gộp thành 1 hàng, hiện ở vị trí thành viên đầu tiên
@@ -620,7 +638,7 @@ export function RecordSyncDialog({
       acceptedTypes={acceptedTypes}
     >
       {/* Desktop: thân cuộn riêng, footer đứng yên. Mobile: cả tab cuộn, footer dính đáy */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 sm:pl-0">
+      <div className="scrollbar-none flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 sm:pl-0">
         <ExtractSectionHeader
           title="Đối chiếu với file"
           action={
@@ -725,6 +743,16 @@ export function RecordSyncDialog({
                 );
               })}
             </div>
+
+            {applyVehicleFill && (
+              <VehicleFillSection
+                fill={result.vehicleFill}
+                selected={fillSelected}
+                onChange={setFillSelected}
+                disabled={apply.isPending}
+                applyLabel="Áp dụng"
+              />
+            )}
 
             {result.lineItems && (
               <div className="space-y-2">

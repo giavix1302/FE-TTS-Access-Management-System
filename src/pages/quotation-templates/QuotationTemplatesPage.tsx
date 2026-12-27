@@ -36,7 +36,7 @@ import {
 } from "@/api/quotation-templates.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
-import { getFreshDocumentUrl, openFileUrl } from "@/utils/documentFile";
+import { downloadFile, getFreshDocumentUrl } from "@/utils/documentFile";
 import { formatDateTime } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { QuotationCustomerType, QuotationTemplate } from "@/types/quotation.types";
@@ -107,7 +107,7 @@ export default function QuotationTemplatesPage() {
     setDownloadingId(template.id);
     try {
       const url = await getFreshDocumentUrl(template.document);
-      openFileUrl(url, template.document.fileName);
+      await downloadFile(url, template.document.fileName);
     } catch {
       toast.error("Không lấy được link tải file mẫu");
     } finally {

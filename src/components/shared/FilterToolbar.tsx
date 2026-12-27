@@ -62,7 +62,7 @@ export function FilterToolbar({
             align="end"
             side="bottom"
             sideOffset={8}
-            className="w-[calc(100vw-2rem)] max-w-md border-border p-0 shadow-lg"
+            className="w-[calc(100vw-2rem)] max-w-md border-border p-0"
           >
             <div className="border-b border-border px-4 py-3">
               <p className="font-semibold text-text-primary">Bộ lọc</p>

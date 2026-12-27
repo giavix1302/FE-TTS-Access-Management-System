@@ -19,6 +19,8 @@ import {
   FileSpreadsheet,
   FileCog,
   Sparkles,
+  Wallet,
+  Tags,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/shared/AppTooltip";
@@ -53,6 +55,12 @@ const NAV_BUSINESS: NavItem[] = [
   },
   { label: "Hợp đồng", icon: FileText, to: "/contracts" },
   {
+    label: "Chi phí",
+    icon: Wallet,
+    to: "/expenses",
+    guard: (_roles, permissions) => permissions.includes("expenses.view"),
+  },
+  {
     label: "Danh mục dịch vụ",
     icon: BookOpen,
     to: "/service-catalog",
@@ -63,6 +71,14 @@ const NAV_BUSINESS: NavItem[] = [
     icon: FileCog,
     to: "/quotation-templates",
     guard: (_roles, permissions) => permissions.includes("quotation_templates.manage"),
+  },
+  {
+    label: "Loại chi phí",
+    icon: Tags,
+    to: "/expense-categories",
+    // GET /expense-categories cần expenses.view
+    guard: (_roles, permissions) =>
+      permissions.includes("expenses.view") && permissions.includes("expense_categories.manage"),
   },
 ];
 
@@ -249,7 +265,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
         </div>
 
         {/* [2] Menu chính */}
-        <nav className={cn("flex-1 py-2", collapsed ? "px-1" : "px-[var(--sp-nav-x)]")}>
+        <nav className={cn("min-h-0 flex-1 overflow-y-auto py-2", collapsed ? "px-1" : "px-[var(--sp-nav-x)]")}>
           {NAV_MAIN.map(renderNavItem)}
           <NavDivider />
           {NAV_BUSINESS.map(renderNavItem)}

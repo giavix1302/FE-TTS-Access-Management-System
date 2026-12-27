@@ -42,12 +42,18 @@ export const uploadDocument = ({ file, doc_type, note, is_temp }: UploadDocument
     .then((r) => r.data.data[0]);
 };
 
+// `vehicleId` chỉ gửi với docType "inspection" (loại khác → 400) và cần `vehicles.update`: response có thêm
+// `vehicleFill` = đề xuất bổ sung thông số xe đang trống, đọc từ file kiểm định
 export const extractDocument = <TFields>(
   documentId: string,
   docType: ExtractDocumentType,
+  options?: { vehicleId?: string },
 ): Promise<ExtractResponse<TFields>> =>
   axiosInstance
-    .post(`/documents/${documentId}/extract`, { docType })
+    .post(`/documents/${documentId}/extract`, {
+      docType,
+      ...(docType === "inspection" && options?.vehicleId ? { vehicleId: options.vehicleId } : {}),
+    })
     .then((r) => r.data);
 
 // Đồng bộ dữ liệu từ file (AI): mọi route `…/sync/extract` cùng dạng request/response. Chỉ so sánh, không sửa gì.

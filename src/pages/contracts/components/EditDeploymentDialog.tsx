@@ -173,7 +173,7 @@ export function EditDeploymentDialog({ contractId, editItem, canSwap, isContract
                       <SelectContent>
                         <SelectItem value={String(editItem.vehicle.id)}>{editItem.vehicle.model} · {editItem.vehicle.serialNumber}</SelectItem>
                         {(vehiclesRes?.data ?? []).filter((vehicle) => vehicle.id !== editItem.vehicle.id).map((vehicle) => (
-                          <SelectItem key={vehicle.id} value={String(vehicle.id)}>{vehicle.model} · {vehicle.serialNumber}</SelectItem>
+                          <SelectItem key={vehicle.id} value={String(vehicle.id)}>{vehicle.model} · {vehicle.serialNumber}{vehicle.workHeight != null && ` · ${vehicle.workHeight} m`}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>

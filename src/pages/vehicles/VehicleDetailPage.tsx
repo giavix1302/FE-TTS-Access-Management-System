@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import QRCode from "react-qr-code";
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { formatCurrency, formatDate, formatDateTime, shortId, toDateOnly, todayInVietnam } from "@/utils/format";
+import { formatCurrency, formatDate, formatDateTime, shortId, toDateOnly } from "@/utils/format";
 import {
   applyApiErrors,
   getApiError,
@@ -45,12 +45,12 @@ import {
   Users,
   Weight,
   Zap,
+  Files,
 } from "lucide-react";
 import {
   getVehicleById,
   updateVehicle,
   deleteVehicle,
-  changeVehicleStatus,
   getVehicleStatusLogs,
   getVehicleInsurance,
   createVehicleInsurance,
@@ -71,15 +71,26 @@ import {
 import { getAuditLogs } from "@/api/audit-logs.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { PDF_ONLY_FILE_TYPES, validateUploadFile } from "@/utils/fileValidation";
+import { isTempUrlExpired } from "@/utils/documentFile";
+import { formatTransportPlate } from "@/utils/transportPlate";
 import { cn } from "@/lib/utils";
 import { usePermission } from "@/hooks/usePermission";
-import { EmptyState } from "@/components/shared/EmptyState";
+import {
+  RecordCreatedBy,
+  RecordDetailBody,
+  RecordDetailHeader,
+  RecordDetailRow,
+  RecordMasterDetail,
+} from "@/components/shared/RecordMasterDetail";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { MobileTwoColDialog } from "@/components/shared/MobileTwoColDialog";
-import { FileCard } from "@/components/shared/FileCard";
+import { FileCard, PreviewModal } from "@/components/shared/FileCard";
 import { DocumentExtractButton } from "@/components/shared/DocumentExtractButton";
+import { VehicleFillSection } from "@/components/shared/VehicleFillSection";
+import { buildVehicleFillBody, defaultVehicleFillSelection } from "@/utils/vehicleFill";
+import type { VehicleFill } from "@/types/sync.types";
 import { uploadDocument } from "@/api/documents.api";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { InfoField, InfoSectionTitle } from "@/components/shared/InfoField";
@@ -87,7 +98,6 @@ import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -116,6 +126,7 @@ import type {
   InspectionRecord,
   InsuranceRecord,
   VehicleStatus,
+  VehicleStatusLog,
   VehicleStatusLogsResponse,
 } from "@/types/vehicle.types";
 import { VehicleFormFields } from "@/pages/vehicles/components/VehicleForm";
@@ -137,6 +148,8 @@ import {
   VehicleProfileSyncDialog,
 } from "@/pages/vehicles/components/VehicleSyncDialogs";
 import { VehicleTypeChip } from "@/pages/vehicles/components/VehicleTypeChip";
+import { VehicleStatusDialog } from "@/pages/vehicles/components/VehicleStatusDialog";
+import { VehicleDocumentBundleDialog } from "@/pages/vehicles/components/VehicleDocumentBundleDialog";
 import {
   applyVehicleServerError,
   getCurrentPosition,
@@ -246,19 +259,99 @@ function SpecTile({
   );
 }
 
+// Biển số xe vận chuyển + vị trí + ảnh của lần xe đi làm / về bãi. Ảnh private, link tạm ~1 giờ: link hết hạn
+// (bấm xem hoặc ảnh không tải được) → onRefresh gọi lại status-logs lấy link mới. Chỉ refetch khi đã quá hạn để
+// ảnh hỏng vì lý do khác không gây vòng lặp
+function MovementEvidence({
+  log,
+  onPreview,
+  onRefresh,
+}: {
+  log: VehicleStatusLog;
+  onPreview: (photoId: string) => void;
+  onRefresh: () => void;
+}) {
+  const hasLocation = log.lat != null && log.lng != null;
+  const photos = log.photos ?? [];
+  if (!log.transportPlate && !hasLocation && !photos.length) return null;
+
+  return (
+    <div className="mt-1 flex flex-col gap-1.5">
+      {(log.transportPlate || hasLocation) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--fs-sm)]">
+          {log.transportPlate && (
+            <span className="inline-flex items-center gap-1 text-text-primary">
+              <Truck size={14} className="shrink-0 text-text-secondary" aria-hidden />
+              <span className="text-text-secondary">Xe vận chuyển:</span>
+              <span className="font-mono font-medium">{formatTransportPlate(log.transportPlate)}</span>
+            </span>
+          )}
+          {hasLocation && (
+            <AppTooltip content={`${log.lat}, ${log.lng}`}>
+              <a
+                href={`https://www.google.com/maps?q=${log.lat},${log.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-primary hover:underline cursor-pointer"
+              >
+                <MapPin size={14} className="shrink-0" aria-hidden />
+                Xem vị trí
+              </a>
+            </AppTooltip>
+          )}
+        </div>
+      )}
+      {photos.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {photos.map((photo, idx) => (
+            <button
+              key={photo.id}
+              type="button"
+              onClick={() => {
+                if (isTempUrlExpired(photo.expiresAt)) onRefresh();
+                onPreview(photo.id);
+              }}
+              aria-label={`Xem ảnh ${idx + 1}`}
+              className="h-14 w-14 overflow-hidden rounded-md border border-border bg-bg-page cursor-pointer hover:ring-2 hover:ring-primary"
+            >
+              <img
+                src={photo.url}
+                alt={photo.fileName}
+                loading="lazy"
+                className="h-full w-full object-cover"
+                onError={() => {
+                  if (isTempUrlExpired(photo.expiresAt)) onRefresh();
+                }}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StatusHistoryCard({
   isLoading,
   response,
   page,
   onPrevious,
   onNext,
+  onRefresh,
 }: {
   isLoading: boolean;
   response?: VehicleStatusLogsResponse;
   page: number;
   onPrevious: () => void;
   onNext: () => void;
+  onRefresh: () => void;
 }) {
+  // Giữ id thay vì cả ảnh → refetch xong preview tự lấy link mới
+  const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
+  const previewPhoto = previewPhotoId
+    ? response?.data.flatMap((log) => log.photos ?? []).find((photo) => photo.id === previewPhotoId)
+    : undefined;
+
   return (
     <div className="h-full overflow-hidden rounded-lg border border-border bg-bg-card">
       <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
@@ -313,6 +406,8 @@ function StatusHistoryCard({
                     {log.reason && (
                       <p className="text-[length:var(--fs-sm)] text-text-primary">{log.reason}</p>
                     )}
+                    <MovementEvidence log={log} onPreview={setPreviewPhotoId} onRefresh={onRefresh} />
+
                     <p className="text-[length:var(--fs-sm)] text-text-secondary mt-0.5">
                       {formatDateTime(log.changedAt)}
                       {log.changedByName ? ` · ${log.changedByName}` : ""}
@@ -353,6 +448,16 @@ function StatusHistoryCard({
         </div>
       )}
       </div>
+      {previewPhoto && (
+        <PreviewModal
+          // Link hết hạn được tải lại → mount lại để bỏ trạng thái lỗi của link cũ
+          key={previewPhoto.url}
+          open
+          onClose={() => setPreviewPhotoId(null)}
+          url={previewPhoto.url}
+          fileName={previewPhoto.fileName}
+        />
+      )}
     </div>
   );
 }
@@ -392,6 +497,7 @@ export default function VehicleDetailPage() {
   const { hasPermission } = usePermission();
 
   // Spec §6
+  const canViewVehicle = hasPermission("vehicles.view");
   const canUpdate = hasPermission("vehicles.update");
   const canDelete = hasPermission("vehicles.delete");
   const canChangeStatus = hasPermission("vehicles.status");
@@ -405,20 +511,10 @@ export default function VehicleDetailPage() {
 
   // Edit modal
   const [editOpen, setEditOpen] = useState(false);
-  // Status modal
+  // Status modal — VehicleStatusDialog chỉ mount khi mở nên mọi đường đóng đều xóa sạch state (kể cả ảnh đã chọn)
   const [statusOpen, setStatusOpen] = useState(false);
-  const [newStatus, setNewStatus] = useState<VehicleStatus | "">("");
-  const [statusReason, setStatusReason] = useState("");
-  const [statusReturnDate, setStatusReturnDate] = useState("");
-  const [statusReturnDateError, setStatusReturnDateError] = useState("");
-  // Mọi đường đóng dialog (Hủy, bấm nền, Esc, thành công, lỗi) đều xóa sạch: ngày trả đã ghi vào HĐ thì không sửa được nữa
-  const closeStatusDialog = () => {
-    setStatusOpen(false);
-    setNewStatus("");
-    setStatusReason("");
-    setStatusReturnDate("");
-    setStatusReturnDateError("");
-  };
+  // Gộp giấy tờ thành 1 PDF — dialog chỉ mount khi mở, mỗi lần mở BE ghép lại file
+  const [bundleOpen, setBundleOpen] = useState(false);
   // Delete confirm
   const [deleteOpen, setDeleteOpen] = useState(false);
   // QR
@@ -441,12 +537,18 @@ export default function VehicleDetailPage() {
   // Status logs (shown in the technical information tab)
   const [statusLogsPage, setStatusLogsPage] = useState(1);
 
+  // Bản ghi đang mở ở phần chi tiết của tab Bảo hiểm / Kiểm định
+  const [selectedInsId, setSelectedInsId] = useState<string>();
+  const [selectedInspecId, setSelectedInspecId] = useState<string>();
+
   // Insurance modal
   const [insOpen, setInsOpen] = useState(false);
   const [insFile, setInsFile] = useState<File | null>(null);
   const [insUploadedDoc, setInsUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [insUploading, setInsUploading] = useState(false);
   const [insExtracting, setInsExtracting] = useState(false);
+  // Tăng khi đổi file / đóng modal → bỏ kết quả tải file và AI đọc về muộn của file cũ
+  const insSeq = useRef(0);
   const [deleteInsId, setDeleteInsId] = useState<string | null>(null);
   // Thay file bảo hiểm → dialog đồng bộ (upload tạm + AI so sánh, PUT bản ghi kèm documentId)
   const [insSync, setInsSync] = useState<{ record: InsuranceRecord; file: File } | null>(null);
@@ -458,6 +560,11 @@ export default function VehicleDetailPage() {
   const [inspecUploadedDoc, setInspecUploadedDoc] = useState<{ id: string; fileName: string; sasUrl: string } | null>(null);
   const [inspecUploading, setInspecUploading] = useState(false);
   const [inspecExtracting, setInspecExtracting] = useState(false);
+  // Tăng khi đổi file / đóng modal → bỏ kết quả tải file và AI đọc về muộn của file cũ
+  const inspecSeq = useRef(0);
+  // AI đọc file kiểm định → đề xuất thông số xe đang trống; lưu kiểm định xong PUT /vehicles/{id} với mục đã tick
+  const [inspecFill, setInspecFill] = useState<VehicleFill | null>(null);
+  const [inspecFillSelected, setInspecFillSelected] = useState<Set<string>>(new Set());
   const [deleteInspecId, setDeleteInspecId] = useState<string | null>(null);
   // Thay file kiểm định → dialog đồng bộ
   const [inspecSync, setInspecSync] = useState<{ record: InspectionRecord; file: File } | null>(null);
@@ -561,44 +668,6 @@ export default function VehicleDetailPage() {
     editMutation.mutate(values);
   });
 
-  // ── Status mutation ──────────────────────────────────────────────────────
-
-  // Xe về bãi → BE ghi ngày trả vào lần giao đang chưa trả; chỉ chuyển trạng thái này nhận returnDate
-  const recordsReturnDate = vehicle?.status === "renting" && newStatus === "at_yard";
-  const recordsDeployDate = vehicle?.status === "at_yard" && newStatus === "renting";
-
-  const statusMutation = useMutation({
-    mutationFn: () =>
-      changeVehicleStatus(vehicleId, {
-        newStatus: newStatus as VehicleStatus,
-        reason: statusReason.trim() || undefined,
-        ...(recordsReturnDate && statusReturnDate ? { returnDate: statusReturnDate } : {}),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: QUERY_KEYS.vehicles.detail(vehicleId),
-      });
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
-      queryClient.invalidateQueries({
-        queryKey: QUERY_KEYS.vehicles.statusLogs(vehicleId),
-      });
-      // Đổi → renting / renting → at_yard: BE tự ghi ngày xuất / trả xe trong HĐ
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
-      toast.success("Đổi trạng thái thành công");
-      closeStatusDialog();
-    },
-    onError: (err: unknown) => {
-      applyApiErrors(err, (_name: string, { message }) => setStatusReturnDateError(message), ["returnDate"]);
-      const { code } = getApiError(err);
-      // Xe vừa được gán / đổi trạng thái → tải lại để dropdown đúng, lựa chọn cũ không còn hợp lệ
-      if (code === "VEHICLE_ALREADY_IN_CONTRACT" || code === "INVALID_TRANSITION") {
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.detail(vehicleId) });
-        closeStatusDialog();
-      }
-      if (isConcurrentUpdateError(err)) closeStatusDialog();
-    },
-  });
-
   // ── Location + QR mutations ───────────────────────────────────────────────
 
   const [locating, setLocating] = useState(false);
@@ -674,21 +743,31 @@ export default function VehicleDetailPage() {
     resolver: zodResolver(insuranceSchema),
   });
 
+  const invalidateInsFile = () => {
+    insSeq.current++;
+    setInsUploading(false);
+    setInsExtracting(false);
+  };
+
   const uploadInsFile = async (file: File) => {
+    const seq = insSeq.current;
     setInsUploading(true);
     try {
       const doc = await uploadDocument({ file, doc_type: "insurance", is_temp: true });
+      if (seq !== insSeq.current) return;
       setInsUploadedDoc({ id: doc.id, fileName: doc.fileName, sasUrl: doc.sasUrl });
     } catch (err) {
+      if (seq !== insSeq.current) return;
       toast.error(getApiErrorMessage(err, "Upload file thất bại"));
       setInsFile(null);
     } finally {
-      setInsUploading(false);
+      if (seq === insSeq.current) setInsUploading(false);
     }
   };
 
   // Mọi đường đóng modal (Hủy, bấm nền, Esc, thành công) đều reset sạch
   const closeInsDialog = () => {
+    invalidateInsFile();
     setInsOpen(false);
     insForm.reset();
     setInsFile(null);
@@ -704,11 +783,12 @@ export default function VehicleDetailPage() {
         expiryDate: body.expiryDate,
         documentId: insUploadedDoc?.id ?? undefined,
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.vehicles.insurance(vehicleId),
       });
       toast.success("Thêm bảo hiểm thành công");
+      setSelectedInsId(res?.data?.id);
       closeInsDialog();
     },
     onError: (err: unknown) => {
@@ -736,40 +816,80 @@ export default function VehicleDetailPage() {
     resolver: zodResolver(inspectionSchema),
   });
 
+  const invalidateInspecFile = () => {
+    inspecSeq.current++;
+    setInspecUploading(false);
+    setInspecExtracting(false);
+  };
+
   const uploadInspecFile = async (file: File) => {
+    const seq = inspecSeq.current;
     setInspecUploading(true);
     try {
       const doc = await uploadDocument({ file, doc_type: "inspection", is_temp: true });
+      if (seq !== inspecSeq.current) return;
       setInspecUploadedDoc({ id: doc.id, fileName: doc.fileName, sasUrl: doc.sasUrl });
     } catch (err) {
+      if (seq !== inspecSeq.current) return;
       toast.error(getApiErrorMessage(err, "Upload file thất bại"));
       setInspecFile(null);
     } finally {
-      setInspecUploading(false);
+      if (seq === inspecSeq.current) setInspecUploading(false);
     }
   };
 
+  const resetInspecFill = () => {
+    setInspecFill(null);
+    setInspecFillSelected(new Set());
+  };
+
   const closeInspecDialog = () => {
+    invalidateInspecFile();
     setInspecOpen(false);
     inspecForm.reset();
     setInspecFile(null);
     setInspecUploadedDoc(null);
+    resetInspecFill();
   };
 
   const addInspecMutation = useMutation({
-    mutationFn: (body: InspectionForm) =>
-      createVehicleInspection(vehicleId, {
+    mutationFn: async (body: InspectionForm) => {
+      const created = await createVehicleInspection(vehicleId, {
         inspectionNumber: body.inspectionNumber || undefined,
         inspectionDate: body.inspectionDate || undefined,
         expiryDate: body.expiryDate,
         result: body.result,
         documentId: inspecUploadedDoc?.id ?? undefined,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: QUERY_KEYS.vehicles.inspection(vehicleId),
       });
-      toast.success("Thêm kiểm định thành công");
+      // Bổ sung thông tin xe độc lập với kiểm định: kiểm định đã lưu thì lỗi ở đây chỉ cảnh báo, không throw
+      // (throw thì người dùng bấm Lưu lại sẽ tạo trùng kiểm định)
+      const createdId: string | undefined = created?.data?.id;
+      const vehicleBody = buildVehicleFillBody(inspecFill, inspecFillSelected);
+      const filled = Object.keys(vehicleBody).length;
+      if (filled === 0) return { createdId, filled: 0 };
+      try {
+        await updateVehicle(vehicleId, vehicleBody);
+        return { createdId, filled };
+      } catch (fillError) {
+        return { createdId, filled: 0, fillError };
+      }
+    },
+    onSuccess: ({ createdId, filled, fillError }) => {
+      setSelectedInspecId(createdId);
+      queryClient.invalidateQueries({
+        // Có bổ sung thông số → tải lại cả chi tiết + danh sách xe (vehicles.all gồm luôn kiểm định)
+        queryKey: filled > 0 ? QUERY_KEYS.vehicles.all : QUERY_KEYS.vehicles.inspection(vehicleId),
+      });
+      if (fillError) {
+        toast.warning("Đã thêm kiểm định nhưng chưa bổ sung được thông tin xe", {
+          description: getApiErrorMessage(fillError, "Cập nhật thông tin xe thất bại"),
+          duration: 10000,
+        });
+      } else {
+        toast.success(
+          filled > 0 ? `Thêm kiểm định thành công, đã bổ sung ${filled} thông số xe` : "Thêm kiểm định thành công",
+        );
+      }
       closeInspecDialog();
     },
     onError: (err: unknown) => {
@@ -952,8 +1072,11 @@ export default function VehicleDetailPage() {
       (lastVehicleUpdate.userId ? `Người dùng #${shortId(lastVehicleUpdate.userId)}` : "Hệ thống")
     : "—";
 
+  // Tab danh sách / chi tiết: từ xl trang cao vừa màn hình (trừ Topbar + lề), chỉ danh sách cuộn
+  const fillHeight = activeTab === "insurance" || activeTab === "inspection";
+
   return (
-    <div className="flex flex-col gap-3 lg:gap-4">
+    <div className={cn("flex flex-col gap-3 lg:gap-4", fillHeight && "xl:h-[calc(100dvh-4rem-2*var(--sp-page))]")}>
       {/* Back */}
       <button
         onClick={() => navigate("/vehicles")}
@@ -1026,8 +1149,18 @@ export default function VehicleDetailPage() {
           </div>
 
           {/* Right: thao tác — mobile xuống dưới, border-t phân tách */}
-          {(canUpdate || canDelete || canChangeStatus) && (
+          {(canViewVehicle || canUpdate || canDelete || canChangeStatus) && (
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 sm:shrink-0 sm:border-0 sm:pt-0">
+              {canViewVehicle && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex-1 cursor-pointer sm:flex-none"
+                  onClick={() => setBundleOpen(true)}
+                >
+                  <Files size={14} /> Tổng hợp giấy tờ
+                </Button>
+              )}
               {canUpdate && (
                 <Button
                   size="sm"
@@ -1067,7 +1200,7 @@ export default function VehicleDetailPage() {
       </div>
 
       {/* ── Tabs ── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className={cn(fillHeight && "xl:flex xl:min-h-[30rem] xl:flex-1 xl:flex-col")}>
         <TabsList className="border-b border-border bg-transparent w-full justify-start rounded-none p-0 h-auto gap-1 overflow-x-auto">
           {[
             { value: "info", label: "Thông tin kỹ thuật" },
@@ -1203,6 +1336,7 @@ export default function VehicleDetailPage() {
                 page={statusLogsPage}
                 onPrevious={() => setStatusLogsPage((page) => page - 1)}
                 onNext={() => setStatusLogsPage((page) => page + 1)}
+                onRefresh={() => void statusLogsQuery.refetch()}
               />
             </div>
 
@@ -1302,237 +1436,171 @@ export default function VehicleDetailPage() {
           </div>
         </TabsContent>
 
-        {/* ─── TAB 2: Bảo hiểm — cùng bố cục tab Hóa đơn / BBNT của HĐ ─── */}
-        <TabsContent value="insurance" className="mt-4">
-          <div className="rounded-lg border border-border bg-bg-card p-5">
-            {canUploadFile && (
-              <div className="mb-4 flex items-center justify-end">
+        {/* ─── TAB 2: Bảo hiểm — danh sách / chi tiết (RecordMasterDetail) ─── */}
+        <TabsContent value="insurance" className="mt-4 xl:min-h-0 xl:flex-1">
+          <RecordMasterDetail
+            items={insuranceQuery.data ?? []}
+            isLoading={insuranceQuery.isLoading}
+            emptyText="Chưa có hồ sơ bảo hiểm"
+            selectedId={selectedInsId}
+            onSelect={setSelectedInsId}
+            action={
+              canUploadFile && (
                 <Button variant="outline" size="sm" onClick={() => setInsOpen(true)} className="cursor-pointer">
                   <Plus size={14} />
                   Thêm bảo hiểm
                 </Button>
-              </div>
-            )}
-
-            {insuranceQuery.isLoading ? (
-              <div className="space-y-3">
-                {[1, 2].map((i) => (
-                  <Skeleton key={i} className="h-24 rounded-lg" />
-                ))}
-              </div>
-            ) : !insuranceQuery.data?.length ? (
-              <EmptyState description="Chưa có hồ sơ bảo hiểm" />
-            ) : (
-              <div className="space-y-3">
-                {insuranceQuery.data.map((ins) => {
+              )
+            }
+            columns={[
+              { header: "Số bảo hiểm", width: "minmax(0,1.3fr)", cell: (ins) => ins.insuranceNumber || "Chưa có số" },
+              { header: "Công ty bảo hiểm", width: "minmax(0,1.3fr)", cell: (ins) => ins.provider || "—" },
+              { header: "Ngày hết hạn", cell: (ins) => formatDate(ins.expiryDate) },
+              {
+                header: "Tình trạng",
+                cell: (ins) => {
                   const expiry = getExpiryBadge(ins.expiryDate);
                   return (
-                    <div key={ins.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
-                      {/* Header: định danh + tình trạng hiệu lực + thao tác */}
-                      <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                          {ins.insuranceNumber ? (
-                            <p className="min-w-0 break-words font-semibold text-text-primary">
-                              Bảo hiểm số {ins.insuranceNumber}
-                            </p>
-                          ) : (
-                            <Badge variant="outline" className="border-warning text-warning">
-                              Chưa có số bảo hiểm
-                            </Badge>
-                          )}
-                          {ins.provider && <span className="text-sm text-text-secondary">{ins.provider}</span>}
-                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${expiry.className}`}>
-                            {expiry.label}
-                          </span>
-                        </div>
-                        {canUpdate && (
-                          <div className="flex flex-none items-center gap-0.5">
-                            <AppTooltip content="Chỉnh sửa bảo hiểm">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Chỉnh sửa bảo hiểm"
-                                onClick={() => setEditIns(ins)}
-                                className="h-8 w-8 cursor-pointer p-0"
-                              >
-                                <Pencil size={14} />
-                              </Button>
-                            </AppTooltip>
-                            <AppTooltip content="Xóa bảo hiểm">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Xóa bảo hiểm"
-                                onClick={() => setDeleteInsId(ins.id)}
-                                className="h-8 w-8 cursor-pointer p-0 hover:bg-error hover:text-white"
-                              >
-                                <Trash2 size={14} />
-                              </Button>
-                            </AppTooltip>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Thân card chia đôi: thông tin | file */}
-                      <div className="grid grid-cols-1 md:grid-cols-2">
-                        <div className="min-w-0 p-4">
-                          <dl className="grid grid-cols-2 gap-3">
-                            <div className="min-w-0">
-                              <dt className="text-xs text-text-secondary">Ngày cấp</dt>
-                              <dd className="mt-0.5 text-sm text-text-primary">{formatDate(ins.issueDate)}</dd>
-                            </div>
-                            <div className="min-w-0">
-                              <dt className="text-xs text-text-secondary">Ngày hết hạn</dt>
-                              <dd className="mt-0.5 text-sm font-semibold text-primary">{formatDate(ins.expiryDate)}</dd>
-                            </div>
-                          </dl>
-                          {ins.createdByName && (
-                            <div className="mt-3 border-t border-border pt-3">
-                              <p className="text-xs text-text-secondary">Người tạo</p>
-                              <p className="mt-0.5 text-sm text-text-primary">
-                                {ins.createdByName}
-                                <span className="text-text-secondary"> · {formatDateTime(ins.createdAt)}</span>
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
-                          <p className="mb-2 text-xs text-text-secondary">File bảo hiểm</p>
-                          <RecordFileCard
-                            document={ins.document}
-                            onReplace={canUploadFile ? (file) => setInsSync({ record: ins, file }) : undefined}
-                          />
-                        </div>
-                      </div>
-                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${expiry.className}`}>{expiry.label}</span>
                   );
-                })}
-              </div>
-            )}
-          </div>
+                },
+              },
+            ]}
+            renderDetail={(ins) => {
+              const expiry = getExpiryBadge(ins.expiryDate);
+              return (
+                <>
+                  <RecordDetailHeader
+                    title={
+                      ins.insuranceNumber ? (
+                        `Bảo hiểm số ${ins.insuranceNumber}`
+                      ) : (
+                        <Badge variant="outline" className="border-warning text-warning">
+                          Chưa có số bảo hiểm
+                        </Badge>
+                      )
+                    }
+                    edit={canUpdate ? { label: "Chỉnh sửa bảo hiểm", onClick: () => setEditIns(ins) } : undefined}
+                    remove={canUpdate ? { label: "Xóa bảo hiểm", onClick: () => setDeleteInsId(ins.id) } : undefined}
+                  >
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${expiry.className}`}>{expiry.label}</span>
+                  </RecordDetailHeader>
+
+                  <RecordDetailBody
+                    fileLabel="File bảo hiểm"
+                    file={
+                      <RecordFileCard
+                        document={ins.document}
+                        onReplace={canUploadFile ? (file) => setInsSync({ record: ins, file }) : undefined}
+                      />
+                    }
+                  >
+                    <dl className="divide-y divide-border">
+                      <RecordDetailRow label="Công ty bảo hiểm" value={ins.provider} />
+                      <RecordDetailRow label="Ngày cấp" value={formatDate(ins.issueDate)} />
+                      <RecordDetailRow label="Ngày hết hạn" value={formatDate(ins.expiryDate)} />
+                    </dl>
+                    <RecordCreatedBy name={ins.createdByName} at={ins.createdAt} pinned />
+                  </RecordDetailBody>
+                </>
+              );
+            }}
+          />
         </TabsContent>
 
-        {/* ─── TAB 3: Kiểm định — cùng bố cục tab Hóa đơn / BBNT của HĐ ─── */}
-        <TabsContent value="inspection" className="mt-4">
-          <div className="rounded-lg border border-border bg-bg-card p-5">
-            {canUploadFile && (
-              <div className="mb-4 flex items-center justify-end">
+        {/* ─── TAB 3: Kiểm định — danh sách / chi tiết (RecordMasterDetail) ─── */}
+        <TabsContent value="inspection" className="mt-4 xl:min-h-0 xl:flex-1">
+          <RecordMasterDetail
+            items={inspectionQuery.data ?? []}
+            isLoading={inspectionQuery.isLoading}
+            emptyText="Chưa có hồ sơ kiểm định"
+            selectedId={selectedInspecId}
+            onSelect={setSelectedInspecId}
+            action={
+              canUploadFile && (
                 <Button variant="outline" size="sm" onClick={() => setInspecOpen(true)} className="cursor-pointer">
                   <Plus size={14} />
                   Thêm kiểm định
                 </Button>
-              </div>
-            )}
-
-            {inspectionQuery.isLoading ? (
-              <div className="space-y-3">
-                {[1, 2].map((i) => (
-                  <Skeleton key={i} className="h-24 rounded-lg" />
-                ))}
-              </div>
-            ) : !inspectionQuery.data?.length ? (
-              <EmptyState description="Chưa có hồ sơ kiểm định" />
-            ) : (
-              <div className="space-y-3">
-                {inspectionQuery.data.map((ins) => {
+              )
+            }
+            columns={[
+              { header: "Số kiểm định", width: "minmax(0,1.3fr)", cell: (ins) => ins.inspectionNumber || "Chưa có số" },
+              {
+                header: "Kết quả",
+                cell: (ins) =>
+                  ins.result ? (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${ins.result === "passed" ? "bg-success-light text-success" : "bg-error-light text-error"}`}
+                    >
+                      {ins.result === "passed" ? "Đạt" : "Không đạt"}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+              },
+              { header: "Ngày hết hạn", cell: (ins) => formatDate(ins.expiryDate) },
+              {
+                header: "Tình trạng",
+                cell: (ins) => {
                   const expiry = getExpiryBadge(ins.expiryDate);
                   return (
-                    <div key={ins.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
-                      {/* Header: định danh + tình trạng hiệu lực + thao tác */}
-                      <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                          {ins.inspectionNumber ? (
-                            <p className="min-w-0 break-words font-semibold text-text-primary">
-                              Kiểm định số {ins.inspectionNumber}
-                            </p>
-                          ) : (
-                            <Badge variant="outline" className="border-warning text-warning">
-                              Chưa có số kiểm định
-                            </Badge>
-                          )}
-                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${expiry.className}`}>
-                            {expiry.label}
-                          </span>
-                        </div>
-                        {canUpdate && (
-                          <div className="flex flex-none items-center gap-0.5">
-                            <AppTooltip content="Chỉnh sửa kiểm định">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Chỉnh sửa kiểm định"
-                                onClick={() => setEditInspec(ins)}
-                                className="h-8 w-8 cursor-pointer p-0"
-                              >
-                                <Pencil size={14} />
-                              </Button>
-                            </AppTooltip>
-                            <AppTooltip content="Xóa kiểm định">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Xóa kiểm định"
-                                onClick={() => setDeleteInspecId(ins.id)}
-                                className="h-8 w-8 cursor-pointer p-0 hover:bg-error hover:text-white"
-                              >
-                                <Trash2 size={14} />
-                              </Button>
-                            </AppTooltip>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Thân card chia đôi: thông tin | file */}
-                      <div className="grid grid-cols-1 md:grid-cols-2">
-                        <div className="min-w-0 p-4">
-                          <dl className="grid grid-cols-3 gap-3">
-                            <div className="min-w-0">
-                              <dt className="text-xs text-text-secondary">Ngày kiểm định</dt>
-                              <dd className="mt-0.5 text-sm text-text-primary">{formatDate(ins.inspectionDate)}</dd>
-                            </div>
-                            <div className="min-w-0">
-                              <dt className="text-xs text-text-secondary">Ngày hết hạn</dt>
-                              <dd className="mt-0.5 text-sm font-semibold text-primary">{formatDate(ins.expiryDate)}</dd>
-                            </div>
-                            <div className="min-w-0">
-                              <dt className="text-xs text-text-secondary">Kết quả</dt>
-                              <dd className="mt-0.5 text-sm">
-                                {ins.result ? (
-                                  <span
-                                    className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${ins.result === "passed" ? "bg-success-light text-success" : "bg-error-light text-error"}`}
-                                  >
-                                    {ins.result === "passed" ? "Đạt" : "Không đạt"}
-                                  </span>
-                                ) : (
-                                  <span className="text-text-secondary">—</span>
-                                )}
-                              </dd>
-                            </div>
-                          </dl>
-                          {ins.createdByName && (
-                            <div className="mt-3 border-t border-border pt-3">
-                              <p className="text-xs text-text-secondary">Người tạo</p>
-                              <p className="mt-0.5 text-sm text-text-primary">
-                                {ins.createdByName}
-                                <span className="text-text-secondary"> · {formatDateTime(ins.createdAt)}</span>
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
-                          <p className="mb-2 text-xs text-text-secondary">File kiểm định</p>
-                          <RecordFileCard
-                            document={ins.document}
-                            onReplace={canUploadFile ? (file) => setInspecSync({ record: ins, file }) : undefined}
-                          />
-                        </div>
-                      </div>
-                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${expiry.className}`}>{expiry.label}</span>
                   );
-                })}
-              </div>
-            )}
-          </div>
+                },
+              },
+            ]}
+            renderDetail={(ins) => {
+              const expiry = getExpiryBadge(ins.expiryDate);
+              return (
+                <>
+                  <RecordDetailHeader
+                    title={
+                      ins.inspectionNumber ? (
+                        `Kiểm định số ${ins.inspectionNumber}`
+                      ) : (
+                        <Badge variant="outline" className="border-warning text-warning">
+                          Chưa có số kiểm định
+                        </Badge>
+                      )
+                    }
+                    edit={canUpdate ? { label: "Chỉnh sửa kiểm định", onClick: () => setEditInspec(ins) } : undefined}
+                    remove={canUpdate ? { label: "Xóa kiểm định", onClick: () => setDeleteInspecId(ins.id) } : undefined}
+                  >
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${expiry.className}`}>{expiry.label}</span>
+                  </RecordDetailHeader>
+
+                  <RecordDetailBody
+                    fileLabel="File kiểm định"
+                    file={
+                      <RecordFileCard
+                        document={ins.document}
+                        onReplace={canUploadFile ? (file) => setInspecSync({ record: ins, file }) : undefined}
+                      />
+                    }
+                  >
+                    <dl className="divide-y divide-border">
+                      <RecordDetailRow label="Ngày kiểm định" value={formatDate(ins.inspectionDate)} />
+                      <RecordDetailRow label="Ngày hết hạn" value={formatDate(ins.expiryDate)} />
+                      <RecordDetailRow
+                        label="Kết quả"
+                        value={
+                          ins.result && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-medium ${ins.result === "passed" ? "bg-success-light text-success" : "bg-error-light text-error"}`}
+                            >
+                              {ins.result === "passed" ? "Đạt" : "Không đạt"}
+                            </span>
+                          )
+                        }
+                      />
+                    </dl>
+                    <RecordCreatedBy name={ins.createdByName} at={ins.createdAt} pinned />
+                  </RecordDetailBody>
+                </>
+              );
+            }}
+          />
         </TabsContent>
 
         {/* ─── Hồ sơ & lịch sử — gộp vào tab Thông tin kỹ thuật ─── */}
@@ -1788,154 +1856,23 @@ export default function VehicleDetailPage() {
         <InspectionEditDialog vehicleId={vehicleId} record={editInspec} onClose={() => setEditInspec(null)} />
       )}
 
+      {bundleOpen && (
+        <VehicleDocumentBundleDialog
+          vehicleId={vehicleId}
+          serialNumber={vehicle.serialNumber}
+          onClose={() => setBundleOpen(false)}
+        />
+      )}
+
       {/* Modal Đổi trạng thái */}
-      <MobileSheetDialog
-        open={statusOpen}
-        onOpenChange={(o) => {
-          if (o) setStatusOpen(true);
-          else closeStatusDialog();
-        }}
-      >
-        <MobileSheetContent mobileVariant="sheet" className="sm:max-w-lg">
-          <MobileSheetHeader>
-            <MobileSheetTitle>Đổi trạng thái</MobileSheetTitle>
-          </MobileSheetHeader>
-          <MobileSheetBody>
-            <div className="flex items-center gap-2">
-              <span className="text-[length:var(--fs-base)] text-text-secondary">
-                Hiện tại:
-              </span>
-              <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[length:var(--fs-sm)] font-medium ${statusClass}`}
-              >
-                {statusLabel}
-              </span>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label className="text-[length:var(--fs-base)] font-medium">
-                Trạng thái mới <span className="text-error">*</span>
-              </Label>
-              <Select
-                value={newStatus}
-                onValueChange={(v) => {
-                  setNewStatus(v as VehicleStatus);
-                  setStatusReturnDateError("");
-                }}
-              >
-                <SelectTrigger className="border-border cursor-pointer">
-                  <SelectValue placeholder="Chọn trạng thái" />
-                </SelectTrigger>
-                <SelectContent>
-                  {validNextStatuses.map((s) => {
-                    const cfg = VEHICLE_STATUS_CONFIG[s];
-                    return (
-                      <SelectItem key={s} value={s}>
-                        {cfg.label}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-            {/* Đổi trạng thái có thể ghi ngày xuất/trả vào HĐ → cho người dùng đối chiếu trước khi xác nhận */}
-            {currentContract ? (
-              <div className="flex flex-col gap-1.5 rounded-md bg-primary-light px-3 py-2.5 text-[length:var(--fs-sm)]">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-text-secondary">Hợp đồng:</span>
-                  <span className="font-medium text-text-primary break-all">
-                    {currentContract.contractNumber || "Chưa có số HĐ"}
-                  </span>
-                  {currentContract.status !== "active" && (
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${getContractStatusBadge(currentContract.status).className}`}
-                    >
-                      {getContractStatusBadge(currentContract.status).label}
-                    </span>
-                  )}
-                </div>
-                <p>
-                  <span className="text-text-secondary">Khách hàng: </span>
-                  <span className="text-text-primary">{currentContract.customerName || "—"}</span>
-                </p>
-                <p>
-                  <span className="text-text-secondary">Công trường: </span>
-                  <span className="text-text-primary">{currentContract.siteAddress || "—"}</span>
-                </p>
-                {recordsDeployDate && (
-                  <p className="font-medium text-text-primary">
-                    Xác nhận sẽ ghi ngày xuất bãi cho hợp đồng này.
-                  </p>
-                )}
-                {recordsReturnDate && (
-                  <p className="font-medium text-text-primary">
-                    Xác nhận sẽ ghi ngày trả xe cho hợp đồng này.
-                  </p>
-                )}
-              </div>
-            ) : (
-              // Thiếu contracts.view thì BE không trả currentContract → không kết luận được xe chưa gán
-              recordsDeployDate &&
-              canViewContracts && (
-                <p className="rounded-md bg-warning-light px-3 py-2.5 text-[length:var(--fs-sm)] text-text-primary">
-                  Xe chưa được gán vào hợp đồng nào. Kiểm tra lại trước khi đổi sang Đang cho thuê.
-                </p>
-              )
-            )}
-            {recordsReturnDate && (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[length:var(--fs-base)] font-medium">
-                  Ngày trả xe (tùy chọn)
-                </Label>
-                <DatePicker
-                  value={statusReturnDate || undefined}
-                  onChange={(d) => {
-                    setStatusReturnDate(d);
-                    setStatusReturnDateError("");
-                  }}
-                  placeholder="Hôm nay"
-                  maxDate={todayInVietnam()}
-                />
-                {statusReturnDateError && (
-                  <p className="text-[length:var(--fs-sm)] text-error">{statusReturnDateError}</p>
-                )}
-                <p className="text-[length:var(--fs-sm)] text-text-secondary">
-                  Để trống = ghi ngày hôm nay. Cập nhật muộn thì chọn đúng ngày xe về, vì ngày trả đã ghi không sửa được.
-                  Chỉ đổi khi xe đã thực sự về bãi: xe hỏng còn ở công trường thì ghi sự cố Thay xe ở hợp đồng, xe về rồi mới đổi sang Trong bãi, sau đó sang Hỏng nếu cần.
-                </p>
-              </div>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <Label className="text-[length:var(--fs-base)] font-medium">
-                Lý do (tùy chọn)
-              </Label>
-              <Textarea
-                value={statusReason}
-                onChange={(e) => setStatusReason(e.target.value)}
-                placeholder="Nhập lý do đổi trạng thái..."
-                className="border-border resize-none"
-                rows={3}
-              />
-            </div>
-          </MobileSheetBody>
-          <MobileSheetFooter>
-            <Button
-              variant="outline"
-              className="border-border cursor-pointer"
-              onClick={closeStatusDialog}
-              disabled={statusMutation.isPending}
-            >
-              Hủy
-            </Button>
-            <Button
-              className="bg-primary hover:bg-primary-dark text-white cursor-pointer"
-              onClick={() => statusMutation.mutate()}
-              disabled={!newStatus || statusMutation.isPending}
-            >
-              {statusMutation.isPending ? "Đang lưu..." : "Xác nhận"}
-            </Button>
-          </MobileSheetFooter>
-        </MobileSheetContent>
-      </MobileSheetDialog>
+      {statusOpen && (
+        <VehicleStatusDialog
+          vehicle={vehicle}
+          validNextStatuses={validNextStatuses}
+          canViewContracts={canViewContracts}
+          onClose={() => setStatusOpen(false)}
+        />
+      )}
 
       {/* Modal Thêm bảo hiểm */}
       <MobileTwoColDialog
@@ -1946,6 +1883,7 @@ export default function VehicleDetailPage() {
         title="Thêm bảo hiểm"
         file={insUploadedDoc ? null : insFile}
         onFileChange={(f) => {
+          invalidateInsFile();
           setInsFile(f);
           setInsUploadedDoc(null);
           if (f) uploadInsFile(f);
@@ -1967,6 +1905,7 @@ export default function VehicleDetailPage() {
             docType="insurance"
             disabled={insUploading}
             onBusyChange={setInsExtracting}
+            seqRef={insSeq}
             onExtract={(fields) => {
               if (fields.insuranceNumber !== undefined) insForm.setValue("insuranceNumber", fields.insuranceNumber)
               if (fields.provider !== undefined) insForm.setValue("provider", fields.provider)
@@ -1980,7 +1919,7 @@ export default function VehicleDetailPage() {
             </Label>
             <Input
               {...insForm.register("insuranceNumber")}
-              placeholder="VD: BH-2024-001"
+              placeholder="BH-2024-001"
               className="border-border"
             />
             {insForm.formState.errors.insuranceNumber && (
@@ -1995,7 +1934,7 @@ export default function VehicleDetailPage() {
             </Label>
             <Input
               {...insForm.register("provider")}
-              placeholder="VD: Bảo Việt"
+              placeholder="Bảo Việt"
               className="border-border"
             />
             {insForm.formState.errors.provider && (
@@ -2079,8 +2018,11 @@ export default function VehicleDetailPage() {
         title="Thêm kiểm định"
         file={inspecUploadedDoc ? null : inspecFile}
         onFileChange={(f) => {
+          invalidateInspecFile();
           setInspecFile(f);
           setInspecUploadedDoc(null);
+          // Đề xuất thông số xe thuộc file cũ
+          resetInspecFill();
           if (f) uploadInspecFile(f);
         }}
         isEdit={!!inspecUploadedDoc}
@@ -2098,13 +2040,18 @@ export default function VehicleDetailPage() {
             title="Thông tin kiểm định"
             documentId={inspecUploadedDoc?.id}
             docType="inspection"
-            disabled={inspecUploading}
+            // Kèm id xe → BE đề xuất thêm thông số xe đang trống (`vehicleFill`), cần vehicles.update
+            vehicleId={canUpdate ? vehicleId : undefined}
+            disabled={inspecUploading || addInspecMutation.isPending}
             onBusyChange={setInspecExtracting}
-            onExtract={(fields) => {
+            seqRef={inspecSeq}
+            onExtract={(fields, data) => {
               if (fields.inspectionNumber !== undefined) inspecForm.setValue("inspectionNumber", fields.inspectionNumber)
               if (fields.inspectionDate !== undefined) inspecForm.setValue("inspectionDate", fields.inspectionDate)
               if (fields.expiryDate !== undefined) inspecForm.setValue("expiryDate", fields.expiryDate)
               if (fields.result !== undefined) inspecForm.setValue("result", fields.result)
+              setInspecFill(data.vehicleFill ?? null);
+              setInspecFillSelected(defaultVehicleFillSelection(data.vehicleFill));
             }}
           />
           <div className="flex flex-col gap-1.5">
@@ -2113,7 +2060,7 @@ export default function VehicleDetailPage() {
             </Label>
             <Input
               {...inspecForm.register("inspectionNumber")}
-              placeholder="VD: KD-2024-001"
+              placeholder="KD-2024-001"
               className="border-border"
             />
             {inspecForm.formState.errors.inspectionNumber && (
@@ -2185,6 +2132,13 @@ export default function VehicleDetailPage() {
               )}
             />
           </div>
+          <VehicleFillSection
+            fill={inspecFill}
+            selected={inspecFillSelected}
+            onChange={setInspecFillSelected}
+            disabled={addInspecMutation.isPending}
+            applyLabel="Lưu"
+          />
           {inspecUploading && (
             <p className="text-[length:var(--fs-sm)] text-text-secondary">
               Đang upload...

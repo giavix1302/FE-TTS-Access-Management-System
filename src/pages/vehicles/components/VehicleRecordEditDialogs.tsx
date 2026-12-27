@@ -161,10 +161,10 @@ export function InsuranceEditDialog({
     <EditSheet title="Sửa bảo hiểm" formId="insurance-edit-form" pending={mutation.isPending} onClose={onClose}>
       <form id="insurance-edit-form" onSubmit={submit} className="flex flex-col gap-4">
         <FormField label="Số bảo hiểm" error={errors.insuranceNumber?.message}>
-          <Input {...register("insuranceNumber")} placeholder="VD: BH-2024-001" className="border-border" />
+          <Input {...register("insuranceNumber")} placeholder="BH-2024-001" className="border-border" />
         </FormField>
         <FormField label="Công ty BH" error={errors.provider?.message}>
-          <Input {...register("provider")} placeholder="VD: Bảo Việt" className="border-border" />
+          <Input {...register("provider")} placeholder="Bảo Việt" className="border-border" />
         </FormField>
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Ngày cấp" error={errors.issueDate?.message}>
@@ -242,7 +242,7 @@ export function InspectionEditDialog({
     <EditSheet title="Sửa kiểm định" formId="inspection-edit-form" pending={mutation.isPending} onClose={onClose}>
       <form id="inspection-edit-form" onSubmit={submit} className="flex flex-col gap-4">
         <FormField label="Số kiểm định" error={errors.inspectionNumber?.message}>
-          <Input {...register("inspectionNumber")} placeholder="VD: KD-2024-001" className="border-border" />
+          <Input {...register("inspectionNumber")} placeholder="KD-2024-001" className="border-border" />
         </FormField>
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Ngày kiểm định" error={errors.inspectionDate?.message}>

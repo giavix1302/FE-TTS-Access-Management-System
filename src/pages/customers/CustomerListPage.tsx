@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -22,9 +22,11 @@ import { usePermission } from "@/hooks/usePermission";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { DataTable } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
+import { AppTooltip } from "@/components/shared/AppTooltip";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { FilterToolbar } from "@/components/shared/FilterToolbar";
 import { DatePicker } from "@/components/shared/DatePicker";
+import { ShortNameSuggestField } from "@/components/shared/ShortNameSuggestField";
 import {
   MobileSheetDialog,
   MobileSheetContent,
@@ -118,7 +120,8 @@ function BusinessFormFields({
 }: {
   form: ReturnType<typeof useForm<BusinessForm>>;
 }) {
-  const { register, setValue, formState: { errors } } = form;
+  const { register, control, setValue, formState: { errors } } = form;
+  const [companyName, shortName] = useWatch({ control, name: ["internationalName", "shortName"] });
   return (
     <div className="space-y-3">
       <div>
@@ -135,24 +138,32 @@ function BusinessFormFields({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label className="text-xs font-medium text-text-secondary">
             Tên viết tắt <span className="text-error">*</span>
           </Label>
-          <input
-            {...register("shortName")}
-            placeholder="ABC"
-            onChange={(e) =>
-              setValue("shortName", e.target.value.toUpperCase(), {
-                shouldValidate: true,
-              })
-            }
-            className={`${fieldClass} mt-1 uppercase`}
-          />
-          {errors.shortName && (
-            <p className={errClass}>{errors.shortName.message}</p>
-          )}
+          <ShortNameSuggestField
+            companyName={companyName ?? ""}
+            value={shortName ?? ""}
+            onSuggest={(value) => setValue("shortName", value, { shouldValidate: true, shouldDirty: true })}
+            error={errors.shortName?.message}
+            className="mt-1"
+          >
+            {(input) => (
+              <input
+                {...register("shortName")}
+                placeholder="ABC"
+                onChange={(e) =>
+                  setValue("shortName", e.target.value.toUpperCase(), {
+                    shouldValidate: true,
+                  })
+                }
+                readOnly={input.readOnly}
+                className={`${fieldClass} uppercase ${input.className}`}
+              />
+            )}
+          </ShortNameSuggestField>
         </div>
         <div>
           <Label className="text-xs font-medium text-text-secondary">
@@ -666,9 +677,11 @@ export default function CustomerListPage() {
               )}
             </div>
             <div className="min-w-0">
-              <p className="font-medium text-text-primary truncate">
-                {c.displayName}
-              </p>
+              <AppTooltip content={c.displayName} onlyWhenTruncated>
+                <p className="font-medium text-text-primary truncate">
+                  {c.displayName}
+                </p>
+              </AppTooltip>
               {c.shortName && (
                 <p className="text-[length:var(--fs-xs)] text-text-secondary">
                   {c.shortName}

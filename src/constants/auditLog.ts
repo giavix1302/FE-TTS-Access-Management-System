@@ -51,6 +51,9 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   service_catalog: "Danh mục dịch vụ",
   quotations: "Báo giá",
   document_templates: "Mẫu báo giá",
+  expenses: "Chi phí",
+  expense_categories: "Loại chi phí",
+  expense_documents: "File của khoản chi",
   documents: "Tệp đính kèm",
   bank_accounts: "Tài khoản ngân hàng",
   company_settings: "Thông tin công ty",
@@ -73,6 +76,7 @@ const ROOT_ROUTES: Record<string, string> = {
   contracts: "/contracts",
   customers: "/customers",
   vehicles: "/vehicles",
+  expenses: "/expenses",
 };
 
 export const getAuditRootLink = (rootType: string | null, rootId: string | null) =>
@@ -236,6 +240,22 @@ export const AUDIT_FIELD_LABELS: Record<string, Record<string, string>> = {
     owner_name: "Người sở hữu",
     purchase_date: "Ngày mua",
     purchase_price: "Giá mua",
+  },
+  expenses: {
+    category_id: "Loại chi phí (id)",
+    name: "Tên chi phí",
+    amount: "Số tiền",
+    expense_date: "Ngày chi",
+    note: "Ghi chú",
+  },
+  expense_categories: {
+    name: "Tên",
+    description: "Mô tả",
+    is_sensitive: "Nhạy cảm",
+  },
+  expense_documents: {
+    expense_id: "Khoản chi (id)",
+    document_id: "File (id)",
   },
   users: {
     password_hash: "Mật khẩu",

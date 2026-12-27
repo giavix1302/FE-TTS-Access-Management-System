@@ -349,7 +349,7 @@ export function LineItemDialog({
                         <PopoverContent
                           align="start"
                           sideOffset={4}
-                          className="w-[var(--radix-popover-trigger-width)] min-w-0 overflow-hidden border-border p-0 shadow-sm"
+                          className="w-[var(--radix-popover-trigger-width)] min-w-0 overflow-hidden border-border p-0"
                           onOpenAutoFocus={(event) => event.preventDefault()}
                         >
                         <PickList

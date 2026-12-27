@@ -64,6 +64,39 @@ export interface SyncTotals {
   vatRate?: number;
 }
 
+// ─── Bổ sung thông tin xe từ file kiểm định (đăng kiểm) ───────────────────────
+// Có ở `POST /documents/{id}/extract` (docType inspection + vehicleId) và `…/inspection/{id}/sync/extract`.
+// BE chỉ đề xuất trường xe ĐANG TRỐNG mà file có giá trị, không tự lưu. Tên + đơn vị trùng body `PUT /vehicles/{id}`.
+
+export type VehicleFillField =
+  | "capacity"
+  | "occupancy"
+  | "platformHeight"
+  | "workHeight"
+  | "liftingSpeed"
+  | "travelingSpeed";
+
+export interface VehicleFillItem {
+  field: VehicleFillField;
+  fromFile: number;
+  /** Luôn "changed" (xe đang trống) — `current` không bao giờ có */
+  status: "changed";
+  applicable: boolean;
+  needsReview?: boolean;
+}
+
+export interface VehicleFill {
+  /** Số chế tạo đọc được trong file */
+  fileSerialNumber?: string;
+  /** false → `fields` rỗng, xem `blockedCode` / `blockedReason` */
+  canApply: boolean;
+  fields: VehicleFillItem[];
+  /** Cảnh báo riêng phần thông tin xe (quy đổi đơn vị, bỏ giá trị…) — tách khỏi `extraction.warnings` */
+  warnings?: string[];
+  blockedCode?: "VEHICLE_SERIAL_MISMATCH" | "VEHICLE_SERIAL_NOT_IN_FILE" | (string & {});
+  blockedReason?: string;
+}
+
 export interface RecordSyncResult {
   documentId: string;
   /** false = file chưa gắn vào bản ghi → khi áp dụng phải gửi documentId trong PUT, kể cả không tick field nào */
@@ -76,4 +109,6 @@ export interface RecordSyncResult {
   totals?: SyncTotals;
   extraction?: ExtractMetadata;
   ai?: ExtractAiMetadata;
+  /** Chỉ route đồng bộ kiểm định */
+  vehicleFill?: VehicleFill;
 }

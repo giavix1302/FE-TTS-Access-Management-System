@@ -9,6 +9,7 @@ export const AI_PURPOSE_LABELS: Record<string, string> = {
   insurance_extraction: "Đọc bảo hiểm",
   inspection_extraction: "Đọc kiểm định",
   vehicle_extraction: "Đọc thông tin xe",
+  customer_short_name: "Gợi ý tên viết tắt",
 };
 
 /** Mã lạ → hiện nguyên mã */

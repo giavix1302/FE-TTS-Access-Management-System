@@ -81,7 +81,10 @@ function LineVehicleSelect({
           options.map((mv) => (
             <SelectItem key={mv.id} value={String(mv.id)}>
               {mv.model}
-              <span className="text-text-secondary"> · {mv.serialNumber}</span>
+              <span className="text-text-secondary">
+                {" "}· {mv.serialNumber}
+                {mv.workHeight != null && ` · ${mv.workHeight} m`}
+              </span>
             </SelectItem>
           ))
         )}

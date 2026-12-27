@@ -5,6 +5,7 @@ import { Building2, Loader2, Search, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createBusinessCustomer, createIndividualCustomer } from "@/api/customers.api";
+import { ShortNameSuggestField } from "@/components/shared/ShortNameSuggestField";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 import { applyApiErrors, getApiError } from "@/utils/apiError";
@@ -20,17 +21,20 @@ export function CreateCustomerModal({
   onClose,
   onCreated,
   initialValues,
+  extractWarnings,
 }: {
   onClose: () => void;
   onCreated: (id: string) => void;
   initialValues?: ExtractedCustomerFields;
+  /** Cảnh báo của lần AI đọc hợp đồng, câu về tên viết tắt hiện dưới ô đó */
+  extractWarnings?: string[];
 }) {
   const queryClient = useQueryClient();
   const [type, setType] = useState<"business" | "individual">(initialValues?.customerType ?? "business");
 
   // Business fields
   const [internationalName, setInternationalName] = useState(initialValues?.companyName ?? "");
-  const [shortName, setShortName] = useState("");
+  const [shortName, setShortName] = useState(initialValues?.shortName ?? "");
   // MST công ty 10 số, chi nhánh "0303217354-004" — gửi nguyên dấu "-" (utils/taxCode.ts)
   const [taxCode, setTaxCode] = useState(initialValues?.taxCode ?? "");
   const [taxAddress, setTaxAddress] = useState(initialValues?.address ?? "");
@@ -92,6 +96,11 @@ export function CreateCustomerModal({
     } finally {
       setLooking(false);
     }
+  }
+
+  function handleShortNameChange(value: string) {
+    setShortName(value.toUpperCase());
+    setErrors((current) => (current.shortName ? { ...current, shortName: "" } : current));
   }
 
   function validate(): boolean {
@@ -158,7 +167,6 @@ export function CreateCustomerModal({
           fullName: "fullName",
           nationalId: "cccd",
         },
-        "Có lỗi xảy ra, vui lòng thử lại",
       );
     },
   });
@@ -236,15 +244,24 @@ export function CreateCustomerModal({
                   <label className="text-xs font-medium text-text-secondary">
                     Tên viết tắt <span className="text-error">*</span>
                   </label>
-                  <input
+                  <ShortNameSuggestField
+                    companyName={internationalName}
                     value={shortName}
-                    onChange={(e) => setShortName(e.target.value.toUpperCase())}
-                    placeholder="ABC"
-                    className={cn(fieldClass, "mt-1")}
-                  />
-                  {errors.shortName && (
-                    <p className={errClass}>{errors.shortName}</p>
-                  )}
+                    onSuggest={handleShortNameChange}
+                    error={errors.shortName}
+                    initialWarnings={shortName === (initialValues?.shortName ?? "") ? extractWarnings : undefined}
+                    className="mt-1"
+                  >
+                    {(input) => (
+                      <input
+                        value={shortName}
+                        onChange={(e) => handleShortNameChange(e.target.value)}
+                        placeholder="ABC"
+                        readOnly={input.readOnly}
+                        className={cn(fieldClass, input.className)}
+                      />
+                    )}
+                  </ShortNameSuggestField>
                 </div>
                 <div>
                   <label className="text-xs font-medium text-text-secondary">

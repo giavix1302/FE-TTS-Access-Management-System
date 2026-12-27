@@ -4,15 +4,15 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Pencil, Trash2, Plus, CalendarIcon } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { ConfirmModal } from '@/components/shared/ConfirmModal'
+import { ReplaceLinesConfirm } from '@/pages/contracts/components/ReplaceLinesConfirm'
 import { DatePicker } from '@/components/shared/DatePicker'
-import { EmptyState } from '@/components/shared/EmptyState'
+import { RecordAmounts, RecordCreatedBy, RecordDetailBody, RecordDetailHeader, RecordDetailRow, RecordMasterDetail } from '@/components/shared/RecordMasterDetail'
 import { FileCard } from '@/components/shared/FileCard'
 import { MobileTwoColDialog } from '@/components/shared/MobileTwoColDialog'
 import { DocumentExtractButton } from '@/components/shared/DocumentExtractButton'
@@ -22,6 +22,8 @@ import { uploadDocument } from '@/api/documents.api'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
 import { useContractScope } from '@/hooks/useDataScope'
+import { usePermission } from '@/hooks/usePermission'
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from '@/constants/hiddenFields'
 import { AddendumSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { ServiceLinesSection } from '@/pages/contracts/components/ServiceLinesTab'
 import { DraftLineItems } from '@/pages/contracts/components/DraftLineItems'
@@ -35,7 +37,8 @@ import {
 } from '@/utils/draftLineItems'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
-import { formatDate, toDateOnly } from '@/utils/format'
+import { cn } from '@/lib/utils'
+import { formatDate, formatMoney, toDateOnly } from '@/utils/format'
 import type {
   ContractDetail,
   Addendum,
@@ -100,6 +103,8 @@ const addendumSchema = z.object({
 
 type AddendumForm = z.infer<typeof addendumSchema>
 
+type ExtractedLines = Required<Pick<AddendumAutofillFields, 'lineItems'>> & Pick<AddendumAutofillFields, 'fileTotals'>
+
 // Field BE ở cấp phụ lục (camelCase, trùng tên ô form); lineItems[i].… do applyLineItemApiErrors xử lý
 const ADDENDUM_ERROR_FIELDS = ['addendumNumber', 'startDate', 'content']
 
@@ -109,6 +114,7 @@ function AddendumDialog({
   contractId,
   contractStartDate,
   editItem,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -116,6 +122,8 @@ function AddendumDialog({
   /** Ngày bắt đầu HĐ — mốc sớm nhất của ngày bắt đầu phụ lục */
   contractStartDate?: string
   editItem?: Addendum
+  /** Thêm xong → mở luôn bản ghi vừa tạo ở phần chi tiết */
+  onCreated: (id?: string) => void
 }) {
   const minStartDate = contractStartDate ? toDateOnly(contractStartDate) : undefined
   const queryClient = useQueryClient()
@@ -130,6 +138,8 @@ function AddendumDialog({
   const [lineItems, setLineItems] = useState<LineItemDraft[]>([])
   const [lineErrors, setLineErrors] = useState<LineErrors>({})
   const [fileTotals, setFileTotals] = useState<ExtractedFileTotals | null>(null)
+  // Dòng AI đọc được, chờ người dùng xác nhận ghi đè các dòng đang có
+  const [pendingLines, setPendingLines] = useState<ExtractedLines | null>(null)
 
   function buildDefaultValues(): Partial<AddendumForm> {
     if (!editItem) return {}
@@ -149,6 +159,7 @@ function AddendumDialog({
     setLineItems([])
     setLineErrors({})
     setFileTotals(null)
+    setPendingLines(null)
   }
 
   // Dialog không unmount giữa các lần mở — reset lại form theo editItem mỗi lần open đổi sang true
@@ -164,6 +175,7 @@ function AddendumDialog({
     if (!v) {
       reset(); setDocFile(null); setUploadedDoc(null); resetLines()
       uploadSeq.current++
+      setExtracting(false)
       setUploading(false)
     }
     onOpenChange(v)
@@ -173,9 +185,11 @@ function AddendumDialog({
   // đặc biệt cần cho DOCX/XLSX vốn chỉ xem trước được qua Office Viewer (cần URL công khai truy cập được).
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current
+    setExtracting(false)
     setDocFile(f)
     setUploadedDoc(null)
     setFileTotals(null)
+    setPendingLines(null)
     if (!f) {
       setUploading(false)
       return
@@ -206,7 +220,7 @@ function AddendumDialog({
         ...(lineItems.length > 0 ? { lineItems: buildLineItemsPayload(lineItems) } : {}),
       })
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       // contracts.all là prefix của detail/addendums/summary → invalidate 1 lần là đủ.
       // Detail HĐ chứa cả xe (vehicles[]) → xe vừa gán cho dòng phụ lục tự được tải lại
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
@@ -215,6 +229,7 @@ function AddendumDialog({
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all })
       }
       toast.success(isEdit ? 'Đã cập nhật phụ lục' : 'Đã thêm phụ lục')
+      if (!isEdit) onCreated(res?.data?.id)
       handleClose(false)
     },
     // Map theo code + field, không theo HTTP status — dialog giữ nguyên để sửa rồi bấm Lưu lại
@@ -237,6 +252,14 @@ function AddendumDialog({
     },
   })
 
+  function applyExtractedLines({ lineItems: extracted, fileTotals: totals }: ExtractedLines) {
+    setLineItems(draftsFromExtract(extracted))
+    setLineErrors({})
+    // fileTotals chỉ để đối chiếu (BE tự tính lại); toàn null → coi như không có
+    setFileTotals(totals && Object.values(totals).some((v) => v != null) ? totals : null)
+    setPendingLines(null)
+  }
+
   function handleExtract(fields: AddendumAutofillFields) {
     if (fields.addendumNumber !== undefined) setValue('addendumNumber', fields.addendumNumber)
     if (fields.startDate !== undefined) setValue('startDate', fields.startDate)
@@ -244,18 +267,13 @@ function AddendumDialog({
     // Sửa phụ lục: PUT không nhận dòng → chỉ điền 3 ô trên
     if (isEdit) return
     const extracted = fields.lineItems ?? []
-    // Phụ lục không có bảng giá → lineItems [] : giữ nguyên các dòng người dùng đã nhập
-    const replaceLines =
-      extracted.length > 0 &&
-      (lineItems.length === 0 || window.confirm('AI sẽ thay toàn bộ các dòng dịch vụ hiện tại. Tiếp tục?'))
-    if (replaceLines) {
-      setLineItems(draftsFromExtract(extracted))
-      setLineErrors({})
-    }
-    // fileTotals chỉ để đối chiếu (BE tự tính lại); toàn null → coi như không có.
     // Giữ dòng cũ (hoặc file không có bảng giá) thì tổng trong file không khớp dòng sẽ gửi → không hiện
-    const totals = fields.fileTotals
-    setFileTotals(replaceLines && totals && Object.values(totals).some((v) => v != null) ? totals : null)
+    setFileTotals(null)
+    // Phụ lục không có bảng giá → lineItems [] : giữ nguyên các dòng người dùng đã nhập
+    if (extracted.length === 0) return
+    const next = { lineItems: extracted, fileTotals: fields.fileTotals }
+    if (lineItems.length === 0) applyExtractedLines(next)
+    else setPendingLines(next)
   }
 
   return (
@@ -270,6 +288,13 @@ function AddendumDialog({
       existingFileUrl={uploadedDoc?.sasUrl ?? editItem?.document?.sasUrl}
       uploadLabel="Kéo thả hoặc nhấp để chọn file phụ lục"
     >
+      <ReplaceLinesConfirm
+        open={!!pendingLines}
+        currentCount={lineItems.length}
+        newCount={pendingLines?.lineItems.length ?? 0}
+        onCancel={() => setPendingLines(null)}
+        onConfirm={() => pendingLines && applyExtractedLines(pendingLines)}
+      />
       <form
         id="addendum-form"
         onSubmit={handleSubmit((d) => {
@@ -300,6 +325,7 @@ function AddendumDialog({
           docType="addendum"
           disabled={uploading}
           onBusyChange={setExtracting}
+          seqRef={uploadSeq}
           onExtract={handleExtract}
         />
 
@@ -330,7 +356,7 @@ function AddendumDialog({
         {isEdit ? (
           <p className="rounded-md bg-bg-page px-3 py-2 text-xs text-text-secondary">
             Tiền phụ lục được tự tính từ các dòng dịch vụ của phụ lục (cùng VAT công ty).
-            Thêm, sửa, xóa dịch vụ ở danh sách phụ lục; gán xe ở mục Dịch vụ & xe của tab Hợp đồng.
+            Thêm, sửa, xóa dịch vụ và gán xe ở mục Dịch vụ & xe trong chi tiết phụ lục.
           </p>
         ) : (
           <>
@@ -384,6 +410,11 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Addendum | undefined>()
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string>()
+  // Giữ ở đây (không theo từng phụ lục) để chuyển phụ lục vẫn ở đúng mục đang xem
+  const [detailView, setDetailView] = useState<'info' | 'lines'>('info')
+  const { isFieldHidden } = usePermission()
+  const hideTotals = isFieldHidden(HIDDEN_FIELDS.addendums.totals)
   // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng → nút mờ + tooltip lý do
   const { updateScopeReason } = useContractScope(contract)
   const lockedReason = getContractLockedReason(contract.status, updateScopeReason)
@@ -413,114 +444,120 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
   const openEdit = (item: Addendum) => { setEditingItem(item); setDialogOpen(true) }
 
   return (
-    <div className="mt-4 rounded-lg border border-border bg-bg-card p-5">
-      {canEdit && (
-        <div className="flex items-center justify-end mb-4">
-          <AppTooltip content={lockedReason}>
-            <Button variant="outline" size="sm" disabled={!!lockedReason} onClick={openAdd} className="cursor-pointer">
-              <Plus size={14} />
-              Thêm phụ lục
-            </Button>
-          </AppTooltip>
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}
-        </div>
-      ) : addendums.length === 0 ? (
-        <EmptyState description="Chưa có phụ lục nào" />
-      ) : (
-        <div className="space-y-3">
-        {addendums.map((item) => {
+    <>
+      <RecordMasterDetail
+        items={addendums}
+        isLoading={isLoading}
+        emptyText="Chưa có phụ lục nào"
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        action={
+          canEdit && (
+            <AppTooltip content={lockedReason}>
+              <Button variant="outline" size="sm" disabled={!!lockedReason} onClick={openAdd} className="cursor-pointer">
+                <Plus size={14} />
+                Thêm phụ lục
+              </Button>
+            </AppTooltip>
+          )
+        }
+        columns={[
+          { header: 'Số phụ lục', width: 'minmax(0,1.5fr)', cell: (item) => item.addendumNumber || 'Chưa có số phụ lục' },
+          { header: 'Ngày bắt đầu', cell: (item) => (item.startDate ? formatDate(toDateOnly(item.startDate)) : '—') },
+          {
+            header: 'Dịch vụ / xe',
+            width: 'minmax(0,1.2fr)',
+            cell: (item) => {
+              const lineIds = contract.lineItems.filter((li) => li.addendumId === item.id).map((li) => li.id)
+              // Xe thay thế nhận lại chỗ của xe cũ nên không đếm thêm
+              const vehicles = contract.vehicles.filter((cv) => lineIds.includes(cv.lineItemId) && !cv.replacesContractVehicleId)
+              return `${lineIds.length} dịch vụ, ${vehicles.length} xe`
+            },
+          },
+          {
+            header: 'Tổng tiền',
+            align: 'right',
+            cell: (item) => (hideTotals ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)),
+          },
+        ]}
+        renderDetail={(item) => {
           // BE chặn xóa phụ lục còn dòng (409 ADDENDUM_HAS_LINE_ITEMS) → disable trước.
           // Đếm theo detail HĐ để khớp với khối Dịch vụ & xe bên dưới
-          const hasLines = contract.lineItems.some((li) => li.addendumId === item.id)
+          const lineCount = contract.lineItems.filter((li) => li.addendumId === item.id).length
+          const hasLines = lineCount > 0
           return (
-            <div key={item.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
-              {/* Header: số phụ lục + ngày bắt đầu + thao tác (cùng kiểu BBNT) */}
-              <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <p className="min-w-0 break-words font-semibold text-text-primary">{item.addendumNumber}</p>
-                  {item.startDate && (
-                    <AppTooltip content="Ngày bắt đầu">
-                      <span className="inline-flex items-center gap-1 text-sm text-text-secondary">
-                        <CalendarIcon size={14} />
-                        Từ {formatDate(toDateOnly(item.startDate))}
-                      </span>
-                    </AppTooltip>
-                  )}
-                </div>
-                {canEdit && (
-                  <div className="flex flex-none items-center gap-0.5">
-                    <AppTooltip content={lockedReason ?? 'Chỉnh sửa phụ lục'}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!!lockedReason}
-                        onClick={() => openEdit(item)}
-                        className="h-8 w-8 cursor-pointer p-0"
-                        aria-label="Chỉnh sửa phụ lục"
-                      >
-                        <Pencil size={14} />
-                      </Button>
-                    </AppTooltip>
-                    <AppTooltip
-                      content={lockedReason ?? (hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : 'Xóa phụ lục')}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!!lockedReason || hasLines}
-                        onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }}
-                        className="h-8 w-8 cursor-pointer p-0 hover:bg-error hover:text-white"
-                        aria-label="Xóa phụ lục"
-                      >
-                        <Trash2 size={14} />
-                      </Button>
-                    </AppTooltip>
-                  </div>
-                )}
-              </div>
-
-              {item.content && (
-                <div className="border-b border-border px-4 py-3">
-                  <AppTooltip content={item.content} onlyWhenTruncated>
-                    <p className="line-clamp-3 whitespace-pre-line text-[length:var(--fs-sm)] text-text-secondary">
-                      {item.content}
-                    </p>
-                  </AppTooltip>
-                </div>
-              )}
-
-              {/* Dịch vụ & xe — dùng lại đúng khối của tab Hợp đồng (có gán xe / sửa ngày xuất / xe thay thế) */}
-              <ServiceLinesSection
-                contract={contract}
-                contractId={contractId}
-                canEdit={canEdit}
-                totalsAside
-                addendum={item}
-                onGoToIncidents={onGoToIncidents}
+            <>
+              <RecordDetailHeader
+                title={item.addendumNumber || 'Chưa có số phụ lục'}
+                edit={canEdit ? { label: 'Chỉnh sửa phụ lục', onClick: () => openEdit(item), disabledReason: lockedReason } : undefined}
+                remove={
+                  canEdit
+                    ? {
+                        label: 'Xóa phụ lục',
+                        onClick: () => setDeletingId(item.id),
+                        disabledReason:
+                          lockedReason ?? (hasLines ? 'Phụ lục còn dòng dịch vụ, xóa các dòng trước' : undefined),
+                      }
+                    : undefined
+                }
               />
 
-              {/* File đính kèm */}
-              <div className="space-y-2 border-t border-border px-4 py-3">
-                <p className="text-[length:var(--fs-xs)] font-medium uppercase tracking-wide text-text-secondary">
-                  File đính kèm
-                </p>
-                <AddendumFileCard
-                  addendum={item}
+              {/* Thông tin và dịch vụ tách 2 mục để mỗi mục vừa chiều cao card */}
+              <div role="group" aria-label="Mục chi tiết" className="flex shrink-0 gap-5 border-b border-border px-5">
+                {([['info', 'Thông tin'], ['lines', `Dịch vụ & xe (${lineCount})`]] as const).map(([view, label]) => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={detailView === view}
+                    onClick={() => setDetailView(view)}
+                    className={cn(
+                      '-mb-px cursor-pointer border-b-2 border-transparent py-2.5 text-[length:var(--fs-sm)] font-medium text-text-secondary hover:text-primary',
+                      detailView === view && 'border-primary text-primary',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {detailView === 'info' ? (
+                <RecordDetailBody
+                  fileLabel="File đính kèm"
+                  file={
+                    <AddendumFileCard
+                      addendum={item}
+                      contractId={contractId}
+                      canEdit={canEdit}
+                      lockedReason={lockedReason}
+                    />
+                  }
+                >
+                  <dl className="divide-y divide-border">
+                    <RecordDetailRow label="Ngày bắt đầu" value={item.startDate && formatDate(toDateOnly(item.startDate))} />
+                    <RecordDetailRow label="Nội dung" value={item.content} />
+                  </dl>
+                  <RecordAmounts
+                    total={hideTotals ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}
+                    subtotal={hideTotals ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}
+                    tax={hideTotals ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}
+                  />
+                  <RecordCreatedBy name={item.createdBy?.fullName} at={item.createdAt} />
+                </RecordDetailBody>
+              ) : (
+                // Dùng lại đúng khối của tab Hợp đồng (có gán xe / sửa ngày xuất / xe thay thế)
+                <ServiceLinesSection
+                  contract={contract}
                   contractId={contractId}
                   canEdit={canEdit}
-                  lockedReason={lockedReason}
+                  fill
+                  addendum={item}
+                  onGoToIncidents={onGoToIncidents}
                 />
-              </div>
-            </div>
+              )}
+            </>
           )
-        })}
-        </div>
-      )}
+        }}
+      />
 
       <AddendumDialog
         open={dialogOpen}
@@ -528,6 +565,7 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
         contractId={contractId}
         contractStartDate={contract.startDate}
         editItem={editingItem}
+        onCreated={setSelectedId}
       />
 
       <ConfirmModal
@@ -540,6 +578,6 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
         loading={deleteMutation.isPending}
         onConfirm={() => deletingId !== null && deleteMutation.mutate(deletingId)}
       />
-    </div>
+    </>
   )
 }

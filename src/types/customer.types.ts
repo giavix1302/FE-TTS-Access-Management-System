@@ -2,12 +2,23 @@ export type CustomerType = "individual" | "business";
 export type CustomerGender = "male" | "female" | "other";
 export type CustomerContractStatus = "not_started" | "active" | "completed" | "cancelled";
 
+// ─── Gợi ý tên viết tắt (POST /customers/business/short-name-suggestion) ─────
+export interface ShortNameSuggestion {
+  /** Thiếu = AI không xác định được tên riêng → người dùng nhập tay */
+  shortName?: string | null;
+  warnings?: string[];
+}
+
 // ─── List item (GET /customers) ───────────────────────────────────────────────
 export interface CustomerListItem {
   id: string;
   customerType: CustomerType;
   displayName: string;
   shortName?: string;
+  /** MST, chỉ KH doanh nghiệp */
+  taxCode?: string | null;
+  /** Số CCCD, chỉ KH cá nhân. `null` khi bị ẩn theo vai trò (customers.national_id) */
+  nationalId?: string | null;
   /** `null` khi bị ẩn theo vai trò (customers.phone) */
   phone?: string;
   email?: string;

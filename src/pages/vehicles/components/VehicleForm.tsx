@@ -92,7 +92,7 @@ export function VehicleFormFields({
           >
             <Input
               {...register("serialNumber")}
-              placeholder="VD: SN-2021-001"
+              placeholder="SN-2021-001"
               className="border-border"
             />
             {mode === "edit" && (
@@ -102,16 +102,16 @@ export function VehicleFormFields({
             )}
           </Field>
           <Field label="Mã hiệu xe" required error={errors.model?.message}>
-            <Input {...register("model")} placeholder="VD: GS-3246" className="border-border" />
+            <Input {...register("model")} placeholder="GS-3246" className="border-border" />
           </Field>
           <Field label="Hãng sản xuất" required error={errors.manufacturer?.message}>
-            <Input {...register("manufacturer")} placeholder="VD: Genie" className="border-border" />
+            <Input {...register("manufacturer")} placeholder="Genie" className="border-border" />
           </Field>
           <Field label="Năm SX" required error={errors.manufactureYear?.message}>
             <Input
               {...register("manufactureYear")}
               type="number"
-              placeholder="VD: 2022"
+              placeholder="2022"
               className="border-border"
             />
           </Field>
@@ -157,7 +157,7 @@ export function VehicleFormFields({
               {...register("capacity")}
               type="number"
               step="any"
-              placeholder="VD: 227"
+              placeholder="227"
               className="border-border"
             />
           </Field>
@@ -165,7 +165,7 @@ export function VehicleFormFields({
             <Input
               {...register("occupancy")}
               type="number"
-              placeholder="VD: 2"
+              placeholder="2"
               className="border-border"
             />
           </Field>
@@ -174,7 +174,7 @@ export function VehicleFormFields({
               {...register("platformHeight")}
               type="number"
               step="any"
-              placeholder="VD: 9.75"
+              placeholder="9.75"
               className="border-border"
             />
           </Field>
@@ -186,7 +186,7 @@ export function VehicleFormFields({
             {...register("workHeight")}
             type="number"
             step="any"
-            placeholder="VD: 11.75"
+            placeholder="11.75"
             className="border-border"
           />
         </Field>
@@ -195,7 +195,7 @@ export function VehicleFormFields({
             {...register("liftingSpeed")}
             type="number"
             step="any"
-            placeholder="VD: 0.2"
+            placeholder="0.2"
             className="border-border"
           />
         </Field>
@@ -204,7 +204,7 @@ export function VehicleFormFields({
             {...register("travelingSpeed")}
             type="number"
             step="any"
-            placeholder="VD: 3.2"
+            placeholder="3.2"
             className="border-border"
           />
         </Field>
@@ -215,7 +215,7 @@ export function VehicleFormFields({
           <Input
             {...register("ownerName")}
             maxLength={200}
-            placeholder="VD: Công ty TTS"
+            placeholder="Công ty TTS"
             className="border-border"
           />
           {mode === "edit" && <HiddenFieldNote field={HIDDEN_FIELDS.vehicles.ownerName} />}
@@ -242,7 +242,7 @@ export function VehicleFormFields({
               <CurrencyInput
                 value={field.value}
                 onChange={field.onChange}
-                placeholder="VD: 850.000.000"
+                placeholder="850.000.000"
                 className="border-border"
               />
             )}

@@ -1,15 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ColumnDef } from '@tanstack/react-table'
 import { toast } from 'sonner'
-import { CheckCircle2, Clock, Pencil, Plus } from 'lucide-react'
+import { CheckCircle2, Clock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -28,12 +26,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { AppTooltip } from '@/components/shared/AppTooltip'
-import { DataTable } from '@/components/shared/DataTable'
-import { EmptyState } from '@/components/shared/EmptyState'
+import { RecordCreatedBy, RecordDetailBody, RecordDetailHeader, RecordDetailRow, RecordMasterDetail } from '@/components/shared/RecordMasterDetail'
 import { DatePicker } from '@/components/shared/DatePicker'
 import { getIncidents, createIncident, updateIncident } from '@/api/contracts.api'
 import { QUERY_KEYS } from '@/utils/queryKeys'
-import { formatCurrency, formatDate, formatDateTime, toDateOnly } from '@/utils/format'
+import { formatCurrency, formatDate, toDateOnly } from '@/utils/format'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
 import { usePermission } from '@/hooks/usePermission'
@@ -101,12 +98,15 @@ function IncidentDialog({
   contractId,
   contractVehicles,
   editItem,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   contractId: string
   contractVehicles: ContractVehicle[]
   editItem?: Incident
+  /** Thêm xong → mở luôn bản ghi vừa tạo ở phần chi tiết */
+  onCreated: (id?: string) => void
 }) {
   const queryClient = useQueryClient()
   const isEdit = !!editItem
@@ -156,13 +156,14 @@ function IncidentDialog({
       }
       return createIncident(contractId, body as IncidentCreateForm)
     },
-    onSuccess: (_, body) => {
+    onSuccess: (res, body) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
       queryClient.invalidateQueries({ queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'incidents'] })
       const isReplacement = !isEdit && (body as IncidentCreateForm).incidentType === 'replacement'
       toast.success(isEdit ? 'Đã cập nhật sự cố' : 'Đã ghi nhận sự cố', {
         ...(isReplacement ? { description: 'Vào mục Dịch vụ & xe, bấm Gán xe thay thế ở xe này để gán xe mới.' } : {}),
       })
+      if (!isEdit) onCreated(res?.data?.id)
       onOpenChange(false)
     },
     onError: (error) => {
@@ -439,48 +440,6 @@ function IncidentStatusBadge({ resolvedAt }: { resolvedAt?: string }) {
   )
 }
 
-const INCIDENT_COLUMNS: ColumnDef<Incident>[] = [
-  {
-    id: 'vehicle',
-    header: 'Xe',
-    cell: ({ row }) => <span className="font-medium">{vehicleLabel(row.original.contractVehicle.vehicle)}</span>,
-  },
-  {
-    id: 'type',
-    header: 'Loại',
-    cell: ({ row }) => <IncidentTypeBadge type={row.original.incidentType} />,
-  },
-  {
-    id: 'date',
-    header: 'Ngày sự cố',
-    cell: ({ row }) => formatDate(toDateOnly(row.original.incidentDate)),
-  },
-  {
-    id: 'description',
-    header: 'Mô tả',
-    cell: ({ row }) => <span className="block max-w-[320px] truncate">{row.original.description}</span>,
-  },
-  {
-    id: 'cost',
-    header: 'Chi phí',
-    cell: ({ row }) => (row.original.costAmount != null ? formatCurrency(row.original.costAmount) : '—'),
-  },
-  {
-    id: 'status',
-    header: 'Trạng thái',
-    cell: ({ row }) => <IncidentStatusBadge resolvedAt={row.original.resolvedAt} />,
-  },
-]
-
-function IncidentMeta({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-text-secondary">{label}</dt>
-      <dd className="mt-0.5 text-sm text-text-primary">{children}</dd>
-    </div>
-  )
-}
-
 interface IncidentsTabProps {
   contractId: string
   contractStatus: ContractStatus
@@ -494,12 +453,9 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
   // Chi phí bị ẩn theo vai trò (contract_incidents.cost_amount): BE trả null → hiện ******, không hiện "—" như chưa nhập
   const { isFieldHidden } = usePermission()
   const hideCost = isFieldHidden(HIDDEN_FIELDS.incidents.costAmount)
-  const columns = hideCost
-    ? INCIDENT_COLUMNS.map((c) => (c.id === 'cost' ? { ...c, cell: () => HIDDEN_VALUE_MASK } : c))
-    : INCIDENT_COLUMNS
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Incident | undefined>()
-  const [detailItem, setDetailItem] = useState<Incident | undefined>()
+  const [selectedId, setSelectedId] = useState<string>()
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'incidents'],
@@ -516,125 +472,73 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
   const openEdit = (item: Incident) => { setEditingItem(item); setDialogOpen(true) }
 
   return (
-    <div className="mt-4 space-y-3 rounded-lg border border-border bg-bg-card p-5">
-      {canEdit && (
-        <div className="flex items-center justify-end">
-          <AppTooltip content={addBlockedReason}>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={openAdd}
-              disabled={!!addBlockedReason}
-              className="cursor-pointer"
-            >
-              <Plus size={14} />
-              Ghi nhận sự cố
-            </Button>
-          </AppTooltip>
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}
-        </div>
-      ) : !incidents || incidents.length === 0 ? (
-        <EmptyState description="Chưa có sự cố nào" />
-      ) : (
-        <>
-          <div className="hidden sm:block">
-            <DataTable columns={columns} data={incidents} onRowClick={setDetailItem} noWrap />
-          </div>
-          <div className="flex flex-col gap-3 sm:hidden">
-            {incidents.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setDetailItem(item)}
-                className="w-full cursor-pointer rounded-lg border border-border bg-bg-card p-4 text-left"
-              >
-                <p className="font-medium text-text-primary">{vehicleLabel(item.contractVehicle.vehicle)}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <IncidentTypeBadge type={item.incidentType} />
-                  <IncidentStatusBadge resolvedAt={item.resolvedAt} />
-                </div>
-                <p className="mt-2 truncate text-sm text-text-secondary">{item.description}</p>
-                <p className="mt-1 text-xs text-text-secondary">{formatDate(toDateOnly(item.incidentDate))}</p>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      <MobileSheetDialog open={!!detailItem} onOpenChange={(v) => !v && setDetailItem(undefined)}>
-        {detailItem && (
-          <MobileSheetContent mobileVariant="sheet" className="sm:max-w-lg">
-            <MobileSheetHeader>
-              <MobileSheetTitle>Chi tiết sự cố</MobileSheetTitle>
-            </MobileSheetHeader>
-            <MobileSheetBody>
-              <div>
-                <p className="font-medium text-text-primary">{vehicleLabel(detailItem.contractVehicle.vehicle)}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <IncidentTypeBadge type={detailItem.incidentType} />
-                  <IncidentStatusBadge resolvedAt={detailItem.resolvedAt} />
-                </div>
-              </div>
-              <div>
-                <p className="text-xs text-text-secondary">Mô tả</p>
-                <p className="mt-0.5 whitespace-pre-line break-words text-sm text-text-primary">{detailItem.description}</p>
-              </div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
-                <IncidentMeta label="Ngày sự cố">{formatDate(toDateOnly(detailItem.incidentDate))}</IncidentMeta>
-                <IncidentMeta label="Số ngày dừng">
-                  {detailItem.downtimeDays != null ? `${detailItem.downtimeDays} ngày` : '—'}
-                </IncidentMeta>
-                <IncidentMeta label="Chi phí">
-                  {hideCost ? HIDDEN_VALUE_MASK : detailItem.costAmount != null ? formatCurrency(detailItem.costAmount) : '—'}
-                </IncidentMeta>
-                <IncidentMeta label="Bên chịu chi phí">
-                  {CHARGED_TO_OPTIONS.find((o) => o.value === detailItem.chargedTo)?.label ?? '—'}
-                </IncidentMeta>
-                {detailItem.replacementContractVehicle && (
-                  <IncidentMeta label="Xe thay thế">
-                    {vehicleLabel(detailItem.replacementContractVehicle.vehicle)}
-                  </IncidentMeta>
-                )}
-                <IncidentMeta label="Ghi nhận lúc">{formatDateTime(detailItem.createdAt)}</IncidentMeta>
-                {detailItem.createdBy && (
-                  <IncidentMeta label="Người ghi nhận">{detailItem.createdBy.fullName}</IncidentMeta>
-                )}
-              </dl>
-            </MobileSheetBody>
-            <MobileSheetFooter>
+    <>
+      <RecordMasterDetail
+        items={incidents}
+        isLoading={isLoading}
+        emptyText="Chưa có sự cố nào"
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        action={
+          canEdit && (
+            <AppTooltip content={addBlockedReason}>
               <Button
-                type="button"
                 variant="outline"
-                onClick={() => setDetailItem(undefined)}
+                size="sm"
+                onClick={openAdd}
+                disabled={!!addBlockedReason}
                 className="cursor-pointer"
               >
-                Đóng
+                <Plus size={14} />
+                Ghi nhận sự cố
               </Button>
-              {canEdit && (
-                <AppTooltip content={lockedReason}>
-                  <Button
-                    type="button"
-                    disabled={!!lockedReason}
-                    onClick={() => {
-                      openEdit(detailItem)
-                      setDetailItem(undefined)
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <Pencil size={14} />
-                    Sửa
-                  </Button>
-                </AppTooltip>
-              )}
-            </MobileSheetFooter>
-          </MobileSheetContent>
+            </AppTooltip>
+          )
+        }
+        columns={[
+          { header: 'Xe', width: 'minmax(0,1.5fr)', cell: (item) => vehicleLabel(item.contractVehicle.vehicle) },
+          { header: 'Loại', width: 'minmax(0,1.1fr)', cell: (item) => <IncidentTypeBadge type={item.incidentType} /> },
+          { header: 'Ngày sự cố', cell: (item) => formatDate(toDateOnly(item.incidentDate)) },
+          {
+            header: 'Trạng thái',
+            width: 'minmax(0,1.4fr)',
+            cell: (item) => <IncidentStatusBadge resolvedAt={item.resolvedAt} />,
+          },
+        ]}
+        renderDetail={(item) => (
+          <>
+            <RecordDetailHeader
+              title={vehicleLabel(item.contractVehicle.vehicle)}
+              edit={canEdit ? { label: 'Chỉnh sửa sự cố', onClick: () => openEdit(item), disabledReason: lockedReason } : undefined}
+            >
+              <IncidentTypeBadge type={item.incidentType} />
+              <IncidentStatusBadge resolvedAt={item.resolvedAt} />
+            </RecordDetailHeader>
+            <RecordDetailBody>
+              <dl className="divide-y divide-border">
+                <RecordDetailRow label="Ngày sự cố" value={formatDate(toDateOnly(item.incidentDate))} />
+                <RecordDetailRow label="Mô tả" value={item.description} />
+                <RecordDetailRow
+                  label="Số ngày dừng"
+                  value={item.downtimeDays != null ? `${item.downtimeDays} ngày` : undefined}
+                />
+                <RecordDetailRow
+                  label="Chi phí"
+                  value={hideCost ? HIDDEN_VALUE_MASK : item.costAmount != null ? formatCurrency(item.costAmount) : undefined}
+                />
+                <RecordDetailRow
+                  label="Bên chịu chi phí"
+                  value={CHARGED_TO_OPTIONS.find((o) => o.value === item.chargedTo)?.label}
+                />
+                {item.replacementContractVehicle && (
+                  <RecordDetailRow label="Xe thay thế" value={vehicleLabel(item.replacementContractVehicle.vehicle)} />
+                )}
+              </dl>
+              <RecordCreatedBy name={item.createdBy?.fullName} at={item.createdAt} pinned />
+            </RecordDetailBody>
+          </>
         )}
-      </MobileSheetDialog>
+      />
 
       <IncidentDialog
         open={dialogOpen}
@@ -642,7 +546,8 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
         contractId={contractId}
         contractVehicles={contractVehicles}
         editItem={editingItem}
+        onCreated={setSelectedId}
       />
-    </div>
+    </>
   )
 }

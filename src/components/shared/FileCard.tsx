@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getDocumentUrl } from "@/api/documents.api";
+import { downloadFile } from "@/utils/documentFile";
 import { DEFAULT_ACCEPTED_FILE_TYPES, validateUploadFile } from "@/utils/fileValidation";
 import { toast } from "sonner";
 
@@ -37,7 +38,7 @@ export interface FileCardProps {
   /** Full name of uploader — omit to hide */
   createdBy?: string;
   onDelete?: () => void;
-  /** Override download handler. Default: open url in new tab */
+  /** Override download handler. Default: downloadFile (tải thẳng về máy, CORS lỗi thì mở tab mới) */
   onDownload?: () => void;
   /** Called with the new File when user picks a replacement */
   onReplace?: (file: File) => void;
@@ -190,7 +191,7 @@ export function PreviewModal({
                 variant="outline"
                 size="sm"
                 className="cursor-pointer"
-                onClick={() => window.open(url, "_blank")}
+                onClick={() => void downloadFile(url, fileName)}
               >
                 <Download className="w-4 h-4 mr-1.5" />
                 Tải về để xem
@@ -207,7 +208,7 @@ export function PreviewModal({
                   <RefreshCw className="w-4 h-4 mr-1.5" />
                   Thử lại
                 </Button>
-                <Button variant="outline" size="sm" className="cursor-pointer" onClick={() => window.open(url, "_blank")}>
+                <Button variant="outline" size="sm" className="cursor-pointer" onClick={() => void downloadFile(url, fileName)}>
                   <Download className="w-4 h-4 mr-1.5" />
                   Tải về
                 </Button>
@@ -266,6 +267,7 @@ export function FileCard({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(url);
   const [fetchingUrl, setFetchingUrl] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fileType = detectFileType(fileName, url);
@@ -299,17 +301,26 @@ export function FileCard({
   if (createdAt) metaParts.push(format(new Date(createdAt), "dd/MM/yyyy"));
   if (createdBy) metaParts.push(createdBy);
 
-  function handleDownload() {
+  // Tải thẳng về máy (downloadFile). Có documentId → xin link mới trước như Xem trước, vì `url` có thể đã hết hạn
+  async function handleDownload() {
     if (onDownload) {
       onDownload();
       return;
     }
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    a.target = "_blank";
-    a.rel = "noreferrer";
-    a.click();
+    setDownloading(true);
+    try {
+      let fileUrl = url;
+      if (documentId) {
+        try {
+          fileUrl = (await getDocumentUrl(documentId)).sasUrl;
+        } catch {
+          // Không xin được link mới → thử với link đang có
+        }
+      }
+      await downloadFile(fileUrl, fileName);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
@@ -351,10 +362,12 @@ export function FileCard({
           <AppTooltip content="Tải về">
             <button
               type="button"
-              className="p-1.5 rounded-md text-[#718096] hover:bg-[#E8F0FB] hover:text-[#1A5FAB] cursor-pointer transition-colors"
+              disabled={downloading}
+              aria-label="Tải về"
+              className="p-1.5 rounded-md text-[#718096] hover:bg-[#E8F0FB] hover:text-[#1A5FAB] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               onClick={handleDownload}
             >
-              <Download className="w-4 h-4" />
+              {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
             </button>
           </AppTooltip>
           {onReplace && (

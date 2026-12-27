@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { extractDocument } from "@/api/documents.api";
 import { getApiError } from "@/utils/apiError";
 import { filterExtractWarnings } from "@/utils/extractWarnings";
-import type { ExtractDocumentType } from "@/types/contract.types";
+import type { ExtractDocumentType, ExtractResponse } from "@/types/contract.types";
 import { usePermission } from "@/hooks/usePermission";
 
 // ─── Phần dùng chung cho mọi chỗ "Tự điền bằng AI" ────────────────────────────
@@ -69,11 +69,19 @@ export function ExtractWarnings({ warnings }: { warnings: string[] }) {
 interface DocumentExtractButtonProps<TFields> {
   documentId?: string;
   docType: ExtractDocumentType;
-  onExtract: (fields: TFields) => void;
+  /** `data` = toàn bộ response (vd `vehicleFill` của kiểm định) */
+  onExtract: (fields: TFields, data: ExtractResponse<TFields>["data"]) => void;
   disabled?: boolean;
+  /** Chỉ với docType "inspection" (cần `vehicles.update`): BE đề xuất thêm thông số xe đang trống */
+  vehicleId?: string;
   /** Tiêu đề mục form, hiện cùng hàng với nút (vẫn hiện khi thiếu quyền `extract.use`) */
   title: string;
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Số thứ tự file của form cha (`uploadSeq`), cha tăng khi đổi file / đóng dialog VÀ tự đặt lại cờ đang đọc.
+   * Khác lúc bấm nút → bỏ kết quả. Giữ ở cha vì trên mobile chuyển tab làm nút này unmount trong khi form vẫn mở
+   */
+  seqRef: RefObject<number>;
 }
 
 function extractErrorMessage(error: unknown) {
@@ -92,32 +100,43 @@ export function DocumentExtractButton<TFields>({
   disabled,
   title,
   onBusyChange,
+  vehicleId,
+  seqRef,
 }: DocumentExtractButtonProps<TFields>) {
   const { hasPermission } = usePermission();
   const [extracting, setExtracting] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [unavailable, setUnavailable] = useState(false);
 
+  // Lần đọc mới nhất của nút này — lần cũ về muộn không được tắt trạng thái đang đọc của lần mới
+  const callRef = useRef(0);
+
   useEffect(() => {
+    callRef.current++;
+    setExtracting(false);
     setWarnings([]);
     setUnavailable(false);
   }, [documentId]);
 
   async function handleExtract() {
     if (!documentId || extracting) return;
+    const seq = seqRef.current;
+    const call = ++callRef.current;
     setExtracting(true);
     onBusyChange?.(true);
     try {
-      const response = await extractDocument<TFields>(documentId, docType);
-      onExtract(response.data.fields);
+      const response = await extractDocument<TFields>(documentId, docType, { vehicleId });
+      if (seq !== seqRef.current) return;
+      onExtract(response.data.fields, response.data);
       setWarnings(response.data.extraction.warnings ?? []);
       toast.success("Đã tự điền dữ liệu từ tài liệu");
     } catch (error) {
+      if (seq !== seqRef.current) return;
       if (getApiError(error).code === "EXTRACT_DISABLED") setUnavailable(true);
       toast.error(extractErrorMessage(error));
     } finally {
-      setExtracting(false);
-      onBusyChange?.(false);
+      if (call === callRef.current) setExtracting(false);
+      if (seq === seqRef.current) onBusyChange?.(false);
     }
   }
 

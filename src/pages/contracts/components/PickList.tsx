@@ -6,7 +6,7 @@ export interface PickOption {
   id: string;
   primary: string;
   secondary?: string;
-  /** Nhãn nhỏ cuối dòng, vd. “Có xe” */
+  /** Nhãn nhỏ cuối dòng, vd. “Có xe”, chiều cao làm việc của xe */
   badge?: string;
 }
 
@@ -58,7 +58,7 @@ export function PickList({ options, value, onChange, loading, emptyText, variant
               "flex w-full min-w-0 max-w-full cursor-pointer items-center justify-between gap-3 overflow-hidden text-left transition-colors",
               variant === "cards"
                 ? "rounded-md border bg-bg-card px-3 py-2.5 text-[length:var(--fs-base)] shadow-sm"
-                : "border-0 bg-transparent px-3 py-2 text-[length:var(--fs-sm)]",
+                : "bg-transparent px-3 py-2 text-[length:var(--fs-sm)]",
               selected
                 ? variant === "cards"
                   ? "border-primary bg-primary-light text-primary ring-1 ring-primary/15"

@@ -4,15 +4,13 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Pencil, Trash2, Plus, CalendarIcon } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { ConfirmModal } from '@/components/shared/ConfirmModal'
-import { AppTooltip } from '@/components/shared/AppTooltip'
-import { EmptyState } from '@/components/shared/EmptyState'
+import { RecordAmounts, RecordCreatedBy, RecordDetailBody, RecordDetailHeader, RecordDetailRow, RecordMasterDetail } from '@/components/shared/RecordMasterDetail'
 import { FileCard } from '@/components/shared/FileCard'
 import { CurrencyInput } from '@/components/shared/CurrencyInput'
 import { MobileTwoColDialog } from '@/components/shared/MobileTwoColDialog'
@@ -24,7 +22,7 @@ import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { AcceptanceSyncDialog } from '@/pages/contracts/components/RecordFileSyncDialogs'
 import { applyApiErrors, getApiErrorMessage, isConcurrentUpdateError } from '@/utils/apiError'
 import { QUERY_KEYS } from '@/utils/queryKeys'
-import { formatMoney, formatDateTime } from '@/utils/format'
+import { formatMoney, formatDate } from '@/utils/format'
 import { usePermission } from '@/hooks/usePermission'
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from '@/constants/hiddenFields'
 import { HiddenFieldsBanner } from '@/components/shared/HiddenFieldNote'
@@ -92,11 +90,14 @@ function AcceptanceDialog({
   onOpenChange,
   contractId,
   editItem,
+  onCreated,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   contractId: string
   editItem?: AcceptanceRecord
+  /** Thêm xong → mở luôn bản ghi vừa tạo ở phần chi tiết */
+  onCreated: (id?: string) => void
 }) {
   const queryClient = useQueryClient()
   const isEdit = !!editItem
@@ -178,6 +179,7 @@ function AcceptanceDialog({
     if (!v) {
       reset(); setDocFile(null); setUploadedDoc(null)
       uploadSeq.current++
+      setExtracting(false)
       setUploading(false)
     }
     onOpenChange(v)
@@ -187,6 +189,7 @@ function AcceptanceDialog({
   // đặc biệt cần cho DOCX/XLSX vốn chỉ xem trước được qua Office Viewer (cần URL công khai truy cập được).
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current
+    setExtracting(false)
     setDocFile(f)
     setUploadedDoc(null)
     if (!f) {
@@ -233,10 +236,11 @@ function AcceptanceDialog({
             totalAmount: payload.totalAmount!,
           })
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       // contracts.all là prefix của detail/acceptance-records/summary
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })
       toast.success(isEdit ? 'Đã cập nhật biên bản' : 'Đã thêm biên bản')
+      if (!isEdit) onCreated(res?.data?.id)
       handleClose(false)
     },
     onError: (err) => {
@@ -283,6 +287,7 @@ function AcceptanceDialog({
           docType="acceptance"
           disabled={uploading}
           onBusyChange={setExtracting}
+          seqRef={uploadSeq}
           onExtract={(fields) => {
             if (fields.recordNumber !== undefined) setValue('recordNumber', fields.recordNumber)
             if (fields.subtotal !== undefined) setValue('subtotal', fields.subtotal)
@@ -421,6 +426,7 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<AcceptanceRecord | undefined>()
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string>()
 
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.contracts.detail(contractId), 'acceptance-records'],
@@ -442,105 +448,68 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
   const openEdit = (item: AcceptanceRecord) => { setEditingItem(item); setDialogOpen(true) }
 
   return (
-    <div className="mt-4 rounded-lg border border-border bg-bg-card p-5">
-      {canEdit && (
-        <div className="flex items-center justify-end mb-4">
-          <Button variant="outline" size="sm" onClick={openAdd} className="cursor-pointer">
-            <Plus size={14} />
-            Thêm biên bản
-          </Button>
-        </div>
-      )}
+    <>
+      <RecordMasterDetail
+        items={records}
+        isLoading={isLoading}
+        emptyText="Chưa có biên bản nghiệm thu nào"
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        action={
+          canEdit && (
+            <Button variant="outline" size="sm" onClick={openAdd} className="cursor-pointer">
+              <Plus size={14} />
+              Thêm biên bản
+            </Button>
+          )
+        }
+        columns={[
+          { header: 'Số biên bản', width: 'minmax(0,1.5fr)', cell: (item) => item.recordNumber },
+          { header: 'Ngày tạo', cell: (item) => formatDate(item.createdAt) },
+          { header: 'Ngày trừ', cell: (item) => (item.excludedDays > 0 ? `Trừ ${item.excludedDays} ngày` : 'Không trừ') },
+          {
+            header: 'Tổng tiền',
+            align: 'right',
+            cell: (item) => (isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)),
+          },
+        ]}
+        renderDetail={(item) => (
+          <>
+            <RecordDetailHeader
+              title={`Biên bản số ${item.recordNumber}`}
+              edit={canEdit ? { label: 'Chỉnh sửa biên bản', onClick: () => openEdit(item) } : undefined}
+              remove={canEdit ? { label: 'Xóa biên bản', onClick: () => setDeletingId(item.id) } : undefined}
+            />
 
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array(2).fill(0).map((_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}
-        </div>
-      ) : !records || records.length === 0 ? (
-        <EmptyState description="Chưa có biên bản nghiệm thu nào" />
-      ) : (
-        <div className="space-y-3">
-          {records.map((item) => (
-            <div key={item.id} className="overflow-hidden rounded-lg border border-border bg-bg-card">
-              {/* Header: định danh biên bản + thao tác */}
-              <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-light px-4 py-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <p className="min-w-0 break-words font-semibold text-text-primary">Biên bản số {item.recordNumber}</p>
-                  <AppTooltip content="Ngày tạo">
-                    <span className="inline-flex items-center gap-1 text-sm text-text-secondary">
-                      <CalendarIcon size={14} />
-                      {formatDateTime(item.createdAt)}
-                    </span>
-                  </AppTooltip>
-                </div>
-                {canEdit && (
-                  <div className="flex flex-none items-center gap-0.5">
-                    <AppTooltip content="Chỉnh sửa biên bản">
-                      <Button variant="ghost" size="sm" aria-label="Chỉnh sửa biên bản" onClick={() => openEdit(item)} className="cursor-pointer h-8 w-8 p-0">
-                        <Pencil size={14} />
-                      </Button>
-                    </AppTooltip>
-                    <AppTooltip content="Xóa biên bản">
-                      <Button variant="ghost" size="sm" aria-label="Xóa biên bản" onClick={(e) => { e.stopPropagation(); setDeletingId(item.id) }} className="cursor-pointer h-8 w-8 p-0 hover:bg-error hover:text-white">
-                        <Trash2 size={14} />
-                      </Button>
-                    </AppTooltip>
-                  </div>
-                )}
-              </div>
-
-              {/* Thân card chia đôi: số tiền + ngày trừ | file */}
-              <div className="grid grid-cols-1 md:grid-cols-2">
-                <div className="min-w-0 p-4">
-                  <dl className="grid grid-cols-3 gap-3">
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Trước thuế</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Thuế VAT</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Tổng tiền</dt>
-                      <dd className="mt-0.5 text-sm font-semibold text-primary">{isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Đã cọc</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{isFieldHidden(AF.depositAmount) ? HIDDEN_VALUE_MASK : formatMoney(item.depositAmount)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-text-secondary">Số ngày trừ</dt>
-                      <dd className="mt-0.5 text-sm text-text-primary">{item.excludedDays}</dd>
-                    </div>
-                  </dl>
-                  {item.excludedReason && (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <p className="text-xs text-text-secondary">Lý do trừ ngày</p>
-                      <p className="mt-0.5 whitespace-pre-line break-words text-sm text-text-primary">{item.excludedReason}</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 border-t border-border p-4 md:border-l md:border-t-0">
-                  <p className="mb-2 text-xs text-text-secondary">File biên bản</p>
-                  <AcceptanceFileCard
-                    record={item}
-                    contractId={contractId}
-                    canEdit={canEdit}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+            <RecordDetailBody
+              fileLabel="File biên bản"
+              file={<AcceptanceFileCard record={item} contractId={contractId} canEdit={canEdit} />}
+            >
+              <dl className="divide-y divide-border">
+                <RecordDetailRow
+                  label="Đã cọc"
+                  value={isFieldHidden(AF.depositAmount) ? HIDDEN_VALUE_MASK : formatMoney(item.depositAmount)}
+                />
+                <RecordDetailRow label="Số ngày trừ" value={`${item.excludedDays} ngày`} />
+                <RecordDetailRow label="Lý do trừ ngày" value={item.excludedReason} />
+              </dl>
+              <RecordAmounts
+                total={isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.totalAmount)}
+                subtotal={isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.subtotal)}
+                tax={isFieldHidden(AF.totals) ? HIDDEN_VALUE_MASK : formatMoney(item.taxAmount)}
+              />
+              <RecordCreatedBy name={item.createdBy?.fullName} at={item.createdAt} />
+            </RecordDetailBody>
+          </>
+        )}
+      />
 
       <AcceptanceDialog
         open={dialogOpen}
         onOpenChange={(v) => { setDialogOpen(v); if (!v) setEditingItem(undefined) }}
         contractId={contractId}
         editItem={editingItem}
+        onCreated={setSelectedId}
       />
 
       <ConfirmModal
@@ -553,6 +522,6 @@ export function AcceptanceTab({ contractId, canEdit }: AcceptanceTabProps) {
         loading={deleteMutation.isPending}
         onConfirm={() => deletingId !== null && deleteMutation.mutate(deletingId)}
       />
-    </div>
+    </>
   )
 }

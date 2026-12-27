@@ -1,5 +1,5 @@
 import type { VehicleStatus } from '@/types/vehicle.types'
-import type { RecordSyncResult, SyncLine, SyncTotals } from '@/types/sync.types'
+import type { RecordSyncResult, SyncLine, SyncTotals, VehicleFill } from '@/types/sync.types'
 
 export type ContractStatus = 'not_started' | 'active' | 'completed' | 'cancelled'
 // breakdown: chỉ còn ở dữ liệu cũ (BE sẽ đổi sang repair_onsite bằng SQL) → giữ để hiển thị, không tạo mới được
@@ -412,12 +412,16 @@ export interface ExtractResponse<TFields> {
     fields: TFields
     extraction: ExtractMetadata
     ai: ExtractAiMetadata
+    /** Chỉ khi docType inspection kèm vehicleId — đề xuất bổ sung thông số xe đang trống */
+    vehicleFill?: VehicleFill
   }
 }
 
 export interface ExtractedCustomerFields {
   customerType?: 'business' | 'individual'
   companyName?: string
+  /** AI gợi ý, chỉ có với doanh nghiệp mới (status "new"); vắng = không xác định được tên riêng */
+  shortName?: string
   fullName?: string
   taxCode?: string
   nationalId?: string

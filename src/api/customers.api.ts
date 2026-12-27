@@ -10,6 +10,7 @@ import type {
   Contact,
   ContactDetail,
   ContactListItem,
+  ShortNameSuggestion,
 } from "@/types/customer.types";
 
 interface ApiResponse<T> {
@@ -154,6 +155,16 @@ export const createBusinessCustomer = (body: CreateBusinessCustomerBody) =>
       ...body,
       shortName: body.shortName.trim().toUpperCase(),
     })
+    .then((r) => r.data);
+
+// Tốn 1 lượt AI (10 lần/phút, chung các API AI) — chỉ gọi khi bấm nút. Nới timeout vì BE chờ AI lâu hơn 30s mặc định
+export const suggestBusinessShortName = (companyName: string, signal?: AbortSignal) =>
+  axiosInstance
+    .post<ApiResponse<ShortNameSuggestion>>(
+      "/customers/business/short-name-suggestion",
+      { companyName },
+      { timeout: 90000, signal },
+    )
     .then((r) => r.data);
 
 export const updateIndividualCustomer = (id: string, body: UpdateIndividualCustomerBody) =>

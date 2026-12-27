@@ -42,6 +42,7 @@ import type { ContractAutofillFields, ExtractedCustomerFields } from "@/types/co
 import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
 import { CustomerPicker } from "@/pages/contracts/components/CustomerPicker";
 import { CreateCustomerModal } from "@/pages/contracts/components/CreateCustomerModal";
+import { ReplaceLinesConfirm } from "@/pages/contracts/components/ReplaceLinesConfirm";
 import {
   applyLineItemApiErrors,
   buildLineItemsPayload,
@@ -98,6 +99,8 @@ export function CreateContractDialog({
   const [extractUnavailable, setExtractUnavailable] = useState(false);
   const [extractWarnings, setExtractWarnings] = useState<string[]>([]);
   const [fileTotals, setFileTotals] = useState<ContractAutofillFields["fileTotals"] | null>(null);
+  // Dòng AI đọc được, chờ người dùng xác nhận ghi đè các dòng đang có
+  const [pendingLines, setPendingLines] = useState<Pick<ContractAutofillFields, "lineItems" | "fileTotals"> | null>(null);
 
   const { hasPermission, isFieldHidden } = usePermission();
   const canExtract = hasPermission("extract.use");
@@ -127,6 +130,7 @@ export function CreateContractDialog({
     setLineErrors({});
     setExtractWarnings([]);
     setFileTotals(null);
+    setPendingLines(null);
     setExtracting(false);
     setExtractUnavailable(false);
     setShowCreateCustomer(false);
@@ -137,10 +141,12 @@ export function CreateContractDialog({
   // Không cần xóa file khi đổi/đóng — BE tự dọn file tạm chưa gắn vào HĐ sau 3h
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current;
+    setExtracting(false);
     setFile(f);
     setUploadedDoc(null);
     setExtractWarnings([]);
     setFileTotals(null);
+    setPendingLines(null);
     setExtractUnavailable(false);
     if (!f) {
       setUploading(false);
@@ -160,11 +166,21 @@ export function CreateContractDialog({
     }
   }
 
+  function applyExtractedLines(data: Pick<ContractAutofillFields, "lineItems" | "fileTotals">) {
+    setLineItems(draftsFromExtract(data.lineItems));
+    setLineErrors({});
+    setFileTotals(data.fileTotals);
+    setPendingLines(null);
+  }
+
   async function handleExtractContract() {
     if (!uploadedDoc || extracting) return;
+    const seq = uploadSeq.current;
     setExtracting(true);
     try {
       const response = await extractDocument<ContractAutofillFields>(uploadedDoc.id, "contract");
+      // Đã đóng dialog / đổi file trong lúc AI đọc → bỏ kết quả
+      if (seq !== uploadSeq.current) return;
       const fields = response.data.fields;
       if (fields.contractNumber !== undefined) setValue("contract_number", fields.contractNumber);
       if (fields.startDate !== undefined) setValue("start_date", fields.startDate);
@@ -177,17 +193,18 @@ export function CreateContractDialog({
         setExtractedCustomer(fields.customer.extracted);
         setShowCreateCustomer(true);
       }
-      const replaceLines =
-        lineItems.length === 0 || window.confirm("AI sẽ thay toàn bộ các dòng dịch vụ hiện tại. Tiếp tục?");
-      if (replaceLines) {
-        setLineItems(draftsFromExtract(fields.lineItems));
-        setLineErrors({});
+      if (lineItems.length === 0) {
+        applyExtractedLines(fields);
+      } else {
+        // Giữ dòng cũ thì tổng trong file không còn khớp với dòng sẽ gửi → không hiện
+        setFileTotals(null);
+        // File không có dòng nào → giữ nguyên dòng đã nhập, không cần hỏi
+        if (fields.lineItems.length > 0) setPendingLines(fields);
       }
-      // Giữ dòng cũ thì tổng trong file không còn khớp với dòng sẽ gửi → không hiện
-      setFileTotals(replaceLines ? fields.fileTotals : null);
       setExtractWarnings(response.data.extraction.warnings ?? []);
       toast.success("Đã điền dữ liệu đọc từ hợp đồng");
     } catch (err) {
+      if (seq !== uploadSeq.current) return;
       const code = getApiError(err).code;
       if (code === "EXTRACT_DISABLED") setExtractUnavailable(true);
       const fallback =
@@ -200,7 +217,7 @@ export function CreateContractDialog({
               : getServiceErrorMessage(err);
       toast.error(fallback);
     } finally {
-      setExtracting(false);
+      if (seq === uploadSeq.current) setExtracting(false);
     }
   }
 
@@ -394,6 +411,17 @@ export function CreateContractDialog({
     </form>
   );
 
+  // Hỏi trước, trả lời xong mới mở form thêm khách hàng (xem showCreateCustomer && !pendingLines) — tránh 2 hộp thoại chồng nhau
+  const replaceLinesConfirm = (
+    <ReplaceLinesConfirm
+      open={!!pendingLines}
+      currentCount={lineItems.length}
+      newCount={pendingLines?.lineItems.length ?? 0}
+      onCancel={() => setPendingLines(null)}
+      onConfirm={() => pendingLines && applyExtractedLines(pendingLines)}
+    />
+  );
+
   const footerButtons = (
     <>
       <Button type="button" variant="outline" onClick={handleClose} className="cursor-pointer">
@@ -471,9 +499,11 @@ export function CreateContractDialog({
                 {file && <TempFilePreview file={file} sasUrl={uploadedDoc?.sasUrl ?? null} uploading={uploading} />}
               </div>
             )}
-            {showCreateCustomer && (
+            {replaceLinesConfirm}
+            {showCreateCustomer && !pendingLines && (
               <CreateCustomerModal
                 initialValues={extractedCustomer}
+                extractWarnings={extractedCustomer ? extractWarnings : undefined}
                 onClose={() => setShowCreateCustomer(false)}
                 onCreated={(id) => { setValue("customer_id", id); setShowCreateCustomer(false); }}
               />
@@ -516,9 +546,11 @@ export function CreateContractDialog({
               overflow: hasPreview ? undefined : "hidden",
             }}
           >
-            {showCreateCustomer && (
+            {replaceLinesConfirm}
+            {showCreateCustomer && !pendingLines && (
               <CreateCustomerModal
                 initialValues={extractedCustomer}
+                extractWarnings={extractedCustomer ? extractWarnings : undefined}
                 onClose={() => setShowCreateCustomer(false)}
                 onCreated={(id) => {
                   setValue("customer_id", id);

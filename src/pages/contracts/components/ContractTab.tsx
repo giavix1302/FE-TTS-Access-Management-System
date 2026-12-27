@@ -134,6 +134,7 @@ function ContractInfoDialog({
     if (!v) {
       reset(); setDocFile(null); setUploadedDoc(null);
       uploadSeq.current++;
+      setExtracting(false);
       setUploading(false);
     }
     onOpenChange(v);
@@ -143,6 +144,7 @@ function ContractInfoDialog({
   // không xem được DOCX/XLSX vì Office Viewer cần URL công khai. BE dọn file tạm sau 3h nếu không gắn vào HĐ.
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current;
+    setExtracting(false);
     setDocFile(f);
     setUploadedDoc(null);
     if (!f) {
@@ -212,6 +214,7 @@ function ContractInfoDialog({
           docType="contract"
           disabled={uploading}
           onBusyChange={setExtracting}
+          seqRef={uploadSeq}
           onExtract={(fields) => {
             // Chỉ điền các ô sửa được ở đây; khách hàng / dòng dịch vụ không đổi qua form này
             const opts = { shouldDirty: true, shouldValidate: true };

@@ -145,9 +145,11 @@ export default function ContractListPage() {
       size: 220,
       cell: ({ row }) => (
         <div>
-          <p className="font-semibold text-text-primary">
-            {row.original.contractNumber || "Chưa có số HĐ"}
-          </p>
+          <AppTooltip content={row.original.contractNumber} onlyWhenTruncated>
+            <p className="truncate font-semibold text-text-primary">
+              {row.original.contractNumber || "Chưa có số HĐ"}
+            </p>
+          </AppTooltip>
           <p className="text-[length:var(--fs-sm)] text-text-secondary mt-0.5">
             {formatDate(row.original.createdAt)}
           </p>
@@ -160,9 +162,11 @@ export default function ContractListPage() {
       size: 320,
       cell: ({ row }) => (
         <div>
-          <p className="truncate text-text-primary">
-            {row.original.customer.displayName}
-          </p>
+          <AppTooltip content={row.original.customer.displayName} onlyWhenTruncated>
+            <p className="truncate text-text-primary">
+              {row.original.customer.displayName}
+            </p>
+          </AppTooltip>
           <span className="inline-block rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5 mt-0.5">
             {CUSTOMER_TYPE_LABELS[row.original.customer.customerType] ??
               row.original.customer.customerType}

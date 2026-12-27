@@ -1,6 +1,8 @@
 import axiosInstance from "@/api/axios";
 import { postSyncExtract } from "@/api/documents.api";
+import { parseContentDispositionFileName, parseDocumentBundleStatus } from "@/utils/documentBundle";
 import type {
+  ChangeVehicleStatusBody,
   UpdateInspectionBody,
   UpdateInsuranceBody,
   CreateInspectionBody,
@@ -9,12 +11,13 @@ import type {
   InspectionRecord,
   InsuranceRecord,
   VehicleDetail,
+  VehicleDocumentBundle,
   VehicleImagesData,
   VehicleListParams,
   VehicleListResponse,
   VehicleLocation,
+  VehicleDocumentRef,
   VehicleProfile,
-  VehicleStatus,
   VehicleStatusLogsResponse,
   VehicleUpsertBody,
 } from "@/types/vehicle.types";
@@ -57,11 +60,21 @@ export const syncExtractVehicle = (id: string) => postSyncExtract(`/vehicles/${i
 export const deleteVehicle = (id: string) =>
   axiosInstance.delete(`/vehicles/${id}`).then((r) => r.data);
 
-export const changeVehicleStatus = (
-  id: string,
-  // returnDate (yyyy-MM-dd): chỉ gửi được khi xe chuyển renting → at_yard. Không gửi = hôm nay
-  body: { newStatus: VehicleStatus; reason?: string; returnDate?: string }
-) => axiosInstance.patch(`/vehicles/${id}/status`, body).then((r) => r.data);
+// returnDate (yyyy-MM-dd): chỉ gửi được khi xe chuyển renting → at_yard. Không gửi = hôm nay.
+// lat/lng: BE lưu vào lịch sử VÀ ghi đè vị trí hiện tại của xe. documentIds: id từ uploadMovementPhotos (≤5),
+// ảnh phải của đúng xe này, do chính người bấm upload, chưa gắn lần nào; sai → 400 DOCUMENT_NOT_FOUND field documentIds[i]
+export const changeVehicleStatus = (id: string, body: ChangeVehicleStatusBody) =>
+  axiosInstance.patch(`/vehicles/${id}/status`, body).then((r) => r.data);
+
+// Ảnh minh chứng đổi trạng thái — endpoint riêng, chỉ cần vehicles.status (staff không có documents.upload).
+// Chỉ JPEG/PNG (BE xét byte thật), ≤5 file/lần. Ảnh tạm: không gắn vào lần đổi trạng thái nào thì BE tự xóa sau 3 giờ,
+// nên bỏ ảnh khỏi form không cần gọi DELETE (staff cũng không có documents.delete)
+export const uploadMovementPhotos = (id: string, files: File[]): Promise<VehicleDocumentRef[]> => {
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files[]", f));
+  // Ảnh điện thoại 5–20MB qua 4G ngoài công trường dễ quá 30s mặc định
+  return axiosInstance.post(`/vehicles/${id}/movement-photos`, fd, { timeout: 120000 }).then((r) => r.data.data);
+};
 
 export const getVehicleStatusLogs = (
   id: string,
@@ -132,6 +145,37 @@ export const deleteDocument = (docId: string) =>
 
 export const uploadDocuments = (formData: FormData) =>
   axiosInstance.post("/documents", formData).then((r) => r.data);
+
+// --- Gộp giấy tờ (kiểm định → bảo hiểm → lý lịch) thành 1 PDF, quyền vehicles.view ---
+// Trả thẳng file nên gọi dạng blob; body lỗi cũng là blob → đổi lại thành JSON để getApiError() đọc được
+export const getVehicleDocumentBundle = async (
+  id: string,
+  signal?: AbortSignal
+): Promise<VehicleDocumentBundle> => {
+  try {
+    const res = await axiosInstance.get<Blob>(`/vehicles/${id}/document-bundle`, {
+      responseType: "blob",
+      // BE tự dừng sau 30s ghép (503 VEHICLE_BUNDLE_TIMEOUT) nhưng có thể phải xếp hàng trước đó → chờ lâu hơn BE
+      timeout: 120000,
+      signal,
+    });
+    return {
+      blob: res.data,
+      fileName: parseContentDispositionFileName(res.headers["content-disposition"]),
+      status: parseDocumentBundleStatus(res.headers["x-document-bundle"]),
+    };
+  } catch (err) {
+    const response = (err as { response?: { data?: unknown } }).response;
+    if (response?.data instanceof Blob) {
+      try {
+        response.data = JSON.parse(await response.data.text());
+      } catch {
+        // Lỗi không theo envelope (vd. trang lỗi của proxy) → giữ nguyên
+      }
+    }
+    throw err;
+  }
+};
 
 // --- Profile ---
 // GET trả mảng 0 hoặc 1 phần tử

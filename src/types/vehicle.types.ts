@@ -152,6 +152,32 @@ export interface VehicleStatusLog {
   changedAt: string;
   changedBy: string;
   changedByName: string;
+  // Minh chứng di chuyển — chỉ có ở lần xe đi làm (→ renting) / về bãi (renting → at_yard), BE bỏ key khi không có.
+  // transportPlate đã chuẩn hóa liền + in hoa ("60C81996") → hiển thị qua formatTransportPlate
+  transportPlate?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  photos?: VehicleMovementPhoto[] | null;
+}
+
+// Ảnh minh chứng (private) — url là link tạm, hết hạn lúc expiresAt (~1 giờ) → GET status-logs lại để lấy link mới
+export interface VehicleMovementPhoto {
+  id: string;
+  fileName: string;
+  url: string;
+  expiresAt: string;
+}
+
+// PATCH /vehicles/{id}/status. returnDate chỉ khi renting → at_yard. transportPlate / lat / lng / documentIds chỉ khi
+// đi làm (→ renting) hoặc về bãi (renting → at_yard), lần chuyển khác gửi kèm → 400. BE không bắt buộc field nào
+export interface ChangeVehicleStatusBody {
+  newStatus: VehicleStatus;
+  reason?: string;
+  returnDate?: string;
+  transportPlate?: string;
+  lat?: number;
+  lng?: number;
+  documentIds?: string[];
 }
 
 export interface VehicleStatusLogsResponse {
@@ -245,4 +271,15 @@ export interface VehicleProfile {
   uploadedAt: string;
   uploadedById?: string | null;
   uploadedByName?: string | null;
+}
+
+// GET /vehicles/{id}/document-bundle — header X-Document-Bundle cho biết loại giấy tờ nào có trong file
+export type DocumentBundleKind = "inspection" | "insurance" | "profile";
+export type DocumentBundleState = "included" | "missing" | "unsupported_format" | "unreadable";
+
+export interface VehicleDocumentBundle {
+  blob: Blob;
+  /** Từ Content-Disposition; không đọc được thì undefined */
+  fileName?: string;
+  status: Partial<Record<DocumentBundleKind, DocumentBundleState>>;
 }

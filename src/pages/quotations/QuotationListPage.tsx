@@ -28,7 +28,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { DataScopeNotice } from "@/components/shared/DataScopeNotice";
 import { useDebounce } from "@/hooks/useDebounce";
-import { getFreshDocumentUrl, openFileUrl } from "@/utils/documentFile";
+import { downloadFile, getFreshDocumentUrl } from "@/utils/documentFile";
 import { formatMoney, formatDate } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { QuotationListItem } from "@/types/quotation.types";
@@ -105,7 +105,7 @@ export default function QuotationListPage() {
         toast.error("Báo giá chưa có file");
         return;
       }
-      openFileUrl(await getFreshDocumentUrl(doc), doc.fileName);
+      await downloadFile(await getFreshDocumentUrl(doc), doc.fileName);
     } catch (err) {
       toast.error(getServiceErrorMessage(err));
     } finally {
@@ -150,7 +150,11 @@ export default function QuotationListPage() {
       id: "quotationNumber",
       header: "Số báo giá",
       size: 220,
-      cell: ({ row }) => <p className="font-semibold text-text-primary">{row.original.quotationNumber}</p>,
+      cell: ({ row }) => (
+        <AppTooltip content={row.original.quotationNumber} onlyWhenTruncated>
+          <p className="truncate font-semibold text-text-primary">{row.original.quotationNumber}</p>
+        </AppTooltip>
+      ),
     },
     {
       id: "customer",

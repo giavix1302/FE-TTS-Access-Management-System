@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, CheckCircle2, ChevronDown, Loader2, Plus, Search, User } from "lucide-react";
 import { getCustomers } from "@/api/customers.api";
+import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { useDebounce } from "@/hooks/useDebounce";
+import { usePermission } from "@/hooks/usePermission";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +16,10 @@ export interface CustomerOption {
   customerType: "business" | "individual";
   displayName: string;
   shortName?: string | null;
+  /** MST, chỉ KH doanh nghiệp */
+  taxCode?: string | null;
+  /** Số CCCD, chỉ KH cá nhân */
+  nationalId?: string | null;
   phone?: string;
   isActive?: boolean;
 }
@@ -33,6 +39,8 @@ export function CustomerPicker({
   /** KH cần hiện tên dù không nằm trong danh sách tải về (vd sửa báo giá của KH đã ngừng hoạt động) */
   fallbackOptions?: CustomerOption[];
 }) {
+  const { isFieldHidden } = usePermission();
+  const hideNationalId = isFieldHidden(HIDDEN_FIELDS.customers.nationalId);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   // KH vừa chọn từ kết quả tìm kiếm — giữ lại để vẫn hiện tên khi ô tìm kiếm đóng/đổi từ khóa
@@ -121,7 +129,7 @@ export function CustomerPicker({
       </button>
 
       {open && (
-        <div className="absolute z-50 mt-1 w-full rounded-md border border-border bg-bg-card shadow-lg">
+        <div className="absolute z-50 mt-1 w-full rounded-md border border-border bg-bg-card shadow-popover">
           <div className="flex items-center gap-2 p-2 border-b border-border">
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-secondary" />
@@ -175,15 +183,18 @@ export function CustomerPicker({
                   {c.customerType === "business" ? (
                     <Building2 className="h-4 w-4 text-primary shrink-0" />
                   ) : (
-                    <User className="h-4 w-4 text-text-secondary shrink-0" />
+                    <User className="h-4 w-4 text-primary shrink-0" />
                   )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-text-primary truncate">
                       {c.displayName}
                     </p>
-                    {c.shortName && (
+                    {c.customerType === "business" && c.taxCode && (
+                      <p className="text-xs text-text-secondary">MST: {c.taxCode}</p>
+                    )}
+                    {c.customerType === "individual" && (hideNationalId || c.nationalId) && (
                       <p className="text-xs text-text-secondary">
-                        {c.shortName}
+                        CCCD: {hideNationalId ? HIDDEN_VALUE_MASK : c.nationalId}
                       </p>
                     )}
                   </div>

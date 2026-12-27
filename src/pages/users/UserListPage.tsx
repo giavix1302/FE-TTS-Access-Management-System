@@ -729,7 +729,9 @@ export default function UserListPage() {
           <div className="flex items-center gap-3">
             <UserAvatar user={u} size="sm" />
             <div className="min-w-0">
-              <p className="font-medium text-text-primary truncate">{u.fullName}</p>
+              <AppTooltip content={u.fullName} onlyWhenTruncated>
+                <p className="font-medium text-text-primary truncate">{u.fullName}</p>
+              </AppTooltip>
               <p className="text-[length:var(--fs-xs)] text-text-secondary">{u.phone}</p>
             </div>
           </div>

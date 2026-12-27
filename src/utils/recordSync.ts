@@ -1,5 +1,6 @@
 import { createLineItem, deleteLineItem, updateLineItem } from "@/api/contracts.api";
 import { getApiErrorMessage, isConcurrentUpdateError } from "@/utils/apiError";
+import { buildVehicleFillBody, type VehicleFillBody } from "@/utils/vehicleFill";
 import type { UpdateLineItemInput } from "@/types/contract.types";
 import type { RecordSyncResult, SyncField, SyncLine, SyncLineSnapshot } from "@/types/sync.types";
 
@@ -220,6 +221,7 @@ export async function applyRecordSync({
   documentId,
   update,
   lines,
+  vehicleFill,
 }: {
   result: RecordSyncResult | null;
   selected: Set<string>;
@@ -227,6 +229,8 @@ export async function applyRecordSync({
   update: (body: Record<string, string | number>) => Promise<unknown>;
   /** HĐ / phụ lục: nơi ghi dòng dịch vụ */
   lines?: { contractId: string; addendumId?: string };
+  /** Kiểm định: thông số xe đã tick → `PUT /vehicles/{id}` sau khi lưu bản ghi. Lỗi gom vào `failures` như dòng */
+  vehicleFill?: { selected: Set<string>; update: (body: VehicleFillBody) => Promise<unknown> };
 }): Promise<SyncApplyOutcome> {
   const body: Record<string, string | number> = pickSyncFieldValues(result, selected);
   if (documentId) body.documentId = documentId;
@@ -243,5 +247,20 @@ export async function applyRecordSync({
     lines && result?.lineItems?.length
       ? await applyLineChanges(lines.contractId, result.lineItems, selected, lines.addendumId)
       : [];
+
+  // Độc lập với bản ghi: bản ghi đã lưu thì lỗi ở đây chỉ báo, không coi là thất bại cả lượt
+  if (vehicleFill) {
+    const vehicleBody = buildVehicleFillBody(result?.vehicleFill, vehicleFill.selected);
+    if (Object.keys(vehicleBody).length > 0) {
+      try {
+        await vehicleFill.update(vehicleBody);
+      } catch (error) {
+        failures.push({
+          label: "Bổ sung thông tin xe",
+          message: getApiErrorMessage(error, "Không cập nhật được thông tin xe"),
+        });
+      }
+    }
+  }
   return { ok: true, failures };
 }

@@ -225,7 +225,7 @@ export function TemplateFormDialog({
               </div>
               <Input
                 id="template-name"
-                placeholder="VD: Báo giá thuê xe chuẩn"
+                placeholder="Báo giá thuê xe chuẩn"
                 autoComplete="off"
                 aria-invalid={!!nameError}
                 className={nameError ? "border-error" : ""}

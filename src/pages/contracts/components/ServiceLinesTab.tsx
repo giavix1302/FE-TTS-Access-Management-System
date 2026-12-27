@@ -534,50 +534,13 @@ function TotalsFooter({ label, subtotal: subtotalRaw, taxAmount: taxRaw, totalAm
   );
 }
 
-// Panel "Tổng giá trị" ở cột phải của card phụ lục (layout 2 cột). Header cùng chiều cao với header "Dịch vụ & xe"
-// bên trái để 2 đường kẻ ngang thẳng hàng. Tiền do BE tính — không cộng lại ở FE.
-function TotalsAside({ label, subtotal: subtotalRaw, taxAmount: taxRaw, totalAmount: totalRaw, hidden }: TotalsProps) {
-  const subtotal = moneyOrMask(subtotalRaw, hidden);
-  const taxAmount = moneyOrMask(taxRaw, hidden);
-  const totalAmount = moneyOrMask(totalRaw, hidden);
-  return (
-    <aside className="border-t border-border bg-primary-light/40 lg:border-l lg:border-t-0">
-      <div className="flex h-14 items-center border-b border-border px-5">
-        <span className="font-medium text-text-primary">Tổng giá trị</span>
-      </div>
-      <div className="space-y-1.5 px-5 py-4">
-        {subtotal != null && (
-          <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
-            <span>Cộng tiền hàng</span>
-            <span className="font-medium tabular-nums text-text-primary">{subtotal}</span>
-          </div>
-        )}
-        {taxAmount != null && (
-          <div className="flex justify-between gap-3 text-[length:var(--fs-sm)] text-text-secondary">
-            <span>VAT</span>
-            <span className="font-medium tabular-nums text-text-primary">{taxAmount}</span>
-          </div>
-        )}
-        {totalAmount != null && (
-          <div className={cn((subtotal != null || taxAmount != null) && "mt-1 border-t border-primary/20 pt-3")}>
-            <p className="text-[length:var(--fs-sm)] font-semibold text-text-primary">{label}</p>
-            <p className="mt-0.5 text-right text-[length:var(--fs-title)] font-bold tabular-nums text-primary">
-              {totalAmount}
-            </p>
-          </div>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 interface ServiceLinesSectionProps {
   contract: ContractDetail;
   contractId: string;
   /** contracts.update */
   canEdit: boolean;
-  /** true = card 2 cột (lg+): trái Dịch vụ & xe, phải panel Tổng giá trị; dưới lg xếp chồng. Mặc định: tổng nằm cuối khối */
-  totalsAside?: boolean;
+  /** true = lấp đầy card chi tiết phụ lục: chỉ danh sách dòng cuộn, không hiện khối tổng (đã có ở mục Thông tin) */
+  fill?: boolean;
   /** Có = chỉ hiện dòng của phụ lục này (tiền lấy theo phụ lục); không có = dòng HĐ gốc */
   addendum?: Addendum;
   /** VEHICLE_HAS_INCIDENTS → dẫn sang tab Sự cố */
@@ -591,7 +554,7 @@ export function ServiceLinesSection({
   contract,
   contractId,
   canEdit,
-  totalsAside,
+  fill,
   addendum,
   onGoToIncidents,
 }: ServiceLinesSectionProps) {
@@ -725,121 +688,100 @@ export function ServiceLinesSection({
     </div>
   );
 
-  // Layout 2 cột chỉ khi có dòng (chưa có dòng thì không có tổng để hiện)
-  // Tiền bị ẩn hết theo vai trò → không có khối tổng, card phụ lục cũng không chia 2 cột
   const showTotals = hasTotals({ ...totals, hidden: totalsHidden });
-  const split = !!totalsAside && baseLines.length > 0 && showTotals;
 
   return (
     <>
-      <div className={cn(split && "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]")}>
-        <div className="min-w-0">
-          {/* h-14 cố định khi 2 cột để thẳng hàng với header "Tổng giá trị" */}
-          <div
-            className={cn(
-              "flex items-center justify-between gap-3 border-b border-border px-5",
-              split ? "h-14" : "py-3",
-            )}
-          >
-            <span className="font-medium text-text-primary">
-              Dịch vụ & xe
-              {baseLines.length > 0 && <span className="font-normal text-text-secondary"> ({baseLines.length} dòng)</span>}
-            </span>
-            {canAddService && (
-              <AppTooltip content={lockedReason}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!!lockedReason}
-                  onClick={() => openAddLine()}
-                  className="cursor-pointer"
-                >
-                  <Plus size={14} />
-                  Thêm dịch vụ
-                </Button>
-              </AppTooltip>
-            )}
-          </div>
-
-          {/* Thông báo HĐ đã đóng chỉ ở tab Hợp đồng, không lặp lại ở từng phụ lục */}
-          {canEdit && !isActive && !addendum && (
-            <div className="flex gap-2 border-b border-border bg-warning-light px-5 py-2.5 text-[length:var(--fs-sm)] text-warning">
-              <Info size={14} className="mt-0.5 shrink-0" />
-              <p>
-                {updateScopeReason
-                  ? `${updateScopeReason}: không sửa được dòng dịch vụ, xe hay ghi chú của lần giao xe.`
-                  : "Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được " +
-                    "ngày xuất bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe."}
-                {unreturned.length > 0 &&
-                  ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
-              </p>
-            </div>
-          )}
-
-          {baseLines.length === 0 ? (
-            addendum ? (
-              <p className="px-5 py-4 text-[length:var(--fs-sm)] text-text-secondary">
-                Phụ lục chưa có dịch vụ
-                {canAddService && !lockedReason
-                  ? ". Bấm “Thêm dịch vụ” để lập dòng và gán xe."
-                  : canWriteLines
-                    ? ". Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
-                    : "."}
-              </p>
-            ) : (
-              <EmptyState
-                title="Chưa có dịch vụ nào"
-                description={
-                  canEdit && lockedReason
-                    ? lockedReason
-                    : canAddService
-                      ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
-                      : canWriteLines
-                      ? "Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
-                      : undefined
-                }
-                action={
-                  canAddService ? (
-                    <AppTooltip content={lockedReason}>
-                      <Button
-                        size="sm"
-                        disabled={!!lockedReason}
-                        onClick={() => openAddLine()}
-                        className="cursor-pointer"
-                      >
-                        <Plus size={14} />
-                        Thêm dịch vụ
-                      </Button>
-                    </AppTooltip>
-                  ) : undefined
-                }
-              />
-            )
-          ) : (
-            <>
-              {renderLines(baseLines)}
-              {/* Tổng tiền do BE tính — không cộng lại ở FE */}
-              {!split && showTotals && (
-                <TotalsFooter
-                  label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
-                  subtotal={totals.subtotal}
-                  taxAmount={totals.taxAmount}
-                  totalAmount={totals.totalAmount}
-                  hidden={totalsHidden}
-                />
-              )}
-            </>
+      <div className={cn("min-w-0", fill && "flex min-h-0 flex-1 flex-col")}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3">
+          <span className="font-medium text-text-primary">
+            Dịch vụ & xe
+            {baseLines.length > 0 && <span className="font-normal text-text-secondary"> ({baseLines.length} dòng)</span>}
+          </span>
+          {canAddService && (
+            <AppTooltip content={lockedReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!lockedReason}
+                onClick={() => openAddLine()}
+                className="cursor-pointer"
+              >
+                <Plus size={14} />
+                Thêm dịch vụ
+              </Button>
+            </AppTooltip>
           )}
         </div>
 
-        {split && (
-          <TotalsAside
-            label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
-            subtotal={totals.subtotal}
-            taxAmount={totals.taxAmount}
-            totalAmount={totals.totalAmount}
-            hidden={totalsHidden}
-          />
+        {/* Thông báo HĐ đã đóng chỉ ở tab Hợp đồng, không lặp lại ở từng phụ lục */}
+        {canEdit && !isActive && !addendum && (
+          <div className="flex gap-2 border-b border-border bg-warning-light px-5 py-2.5 text-[length:var(--fs-sm)] text-warning">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            <p>
+              {updateScopeReason
+                ? `${updateScopeReason}: không sửa được dòng dịch vụ, xe hay ghi chú của lần giao xe.`
+                : "Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được " +
+                  "ngày xuất bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe."}
+              {unreturned.length > 0 &&
+                ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
+            </p>
+          </div>
+        )}
+
+        {baseLines.length === 0 ? (
+          addendum ? (
+            <p className="px-5 py-4 text-[length:var(--fs-sm)] text-text-secondary">
+              Phụ lục chưa có dịch vụ
+              {canAddService && !lockedReason
+                ? ". Bấm “Thêm dịch vụ” để lập dòng và gán xe."
+                : canWriteLines
+                  ? ". Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
+                  : "."}
+            </p>
+          ) : (
+            <EmptyState
+              title="Chưa có dịch vụ nào"
+              description={
+                canEdit && lockedReason
+                  ? lockedReason
+                  : canAddService
+                    ? "Thêm dịch vụ từ danh mục để bắt đầu lập dòng và gán xe."
+                    : canWriteLines
+                    ? "Bạn không có quyền xem danh mục dịch vụ nên chưa thể thêm dòng."
+                    : undefined
+              }
+              action={
+                canAddService ? (
+                  <AppTooltip content={lockedReason}>
+                    <Button
+                      size="sm"
+                      disabled={!!lockedReason}
+                      onClick={() => openAddLine()}
+                      className="cursor-pointer"
+                    >
+                      <Plus size={14} />
+                      Thêm dịch vụ
+                    </Button>
+                  </AppTooltip>
+                ) : undefined
+              }
+            />
+          )
+        ) : (
+          <>
+            <div className={cn(fill && "min-h-0 flex-1 overflow-y-auto")}>{renderLines(baseLines)}</div>
+            {/* Tổng tiền do BE tính — không cộng lại ở FE */}
+            {!fill && showTotals && (
+              <TotalsFooter
+                label={addendum ? "Tổng phụ lục" : "Tổng cộng"}
+                subtotal={totals.subtotal}
+                taxAmount={totals.taxAmount}
+                totalAmount={totals.totalAmount}
+                hidden={totalsHidden}
+              />
+            )}
+          </>
         )}
       </div>
 

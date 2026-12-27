@@ -59,6 +59,8 @@ const MODULE_LABEL: Record<string, string> = {
   service_catalog:     "Danh mục dịch vụ",
   quotations:          "Báo giá",
   quotation_templates: "Mẫu báo giá",
+  expenses:            "Chi phí",
+  expense_categories:  "Loại chi phí",
   dashboard:           "Tổng quan",
   notifications:       "Thông báo",
   company:             "Cài đặt công ty",

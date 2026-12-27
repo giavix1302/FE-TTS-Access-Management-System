@@ -442,8 +442,14 @@ export default function ContractDetailPage() {
       ? contract.customer.internationalName
       : contract.customer.fullName) || "—";
 
+  // Đang ở tab tài chính mà cờ vừa chuyển false (refetch sau DATA_SCOPE_EXCEEDED) → về tab Hợp đồng
+  const currentTab =
+    !financeAvailable && (activeTab === "acceptance" || activeTab === "invoices") ? "contract" : activeTab;
+  // Tab danh sách / chi tiết: từ xl trang cao vừa màn hình (trừ Topbar + lề), chỉ danh sách cuộn
+  const fillHeight = ["addendums", "acceptance", "invoices", "incidents"].includes(currentTab);
+
   return (
-    <div>
+    <div className={cn(fillHeight && "xl:h-[calc(100dvh-4rem-2*var(--sp-page))] xl:flex xl:flex-col")}>
       {/* Back button */}
       <button
         onClick={() => navigate("/contracts")}
@@ -542,10 +548,9 @@ export default function ContractDetailPage() {
 
       {/* Tabs */}
       <Tabs
-        // Đang ở tab tài chính mà cờ vừa chuyển false (refetch sau DATA_SCOPE_EXCEEDED) → về tab Hợp đồng
-        value={!financeAvailable && (activeTab === "acceptance" || activeTab === "invoices") ? "contract" : activeTab}
+        value={currentTab}
         onValueChange={setActiveTab}
-        className="mt-6"
+        className={cn("mt-4", fillHeight && "xl:flex xl:min-h-[30rem] xl:flex-1 xl:flex-col")}
       >
         <TabsList className="border-b border-border bg-transparent w-full justify-start rounded-none p-0 h-auto gap-1 overflow-x-auto">
           {(
@@ -608,7 +613,7 @@ export default function ContractDetailPage() {
             </div>
           </div>
         </TabsContent>
-        <TabsContent value="addendums">
+        <TabsContent value="addendums" className="mt-4 xl:min-h-0 xl:flex-1">
           <AddendumsTab
             contractId={contractId}
             contract={contract}
@@ -616,19 +621,19 @@ export default function ContractDetailPage() {
             onGoToIncidents={() => setActiveTab("incidents")}
           />
         </TabsContent>
-        {financeAvailable && <TabsContent value="acceptance">
+        {financeAvailable && <TabsContent value="acceptance" className="mt-4 xl:min-h-0 xl:flex-1">
           <AcceptanceTab
             contractId={contractId}
             canEdit={canFinance}
           />
         </TabsContent>}
-        {financeAvailable && <TabsContent value="invoices">
+        {financeAvailable && <TabsContent value="invoices" className="mt-4 xl:min-h-0 xl:flex-1">
           <InvoicesTab
             contractId={contractId}
             canEdit={canFinance}
           />
         </TabsContent>}
-        <TabsContent value="incidents">
+        <TabsContent value="incidents" className="mt-4 xl:min-h-0 xl:flex-1">
           <IncidentsTab
             contractId={contractId}
             contractStatus={contract.status}

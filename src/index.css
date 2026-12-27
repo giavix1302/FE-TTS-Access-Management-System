@@ -113,7 +113,7 @@
     --sp-nav-x:   0.75rem;
     --sp-nav-y:   0.625rem;
     --sp-topbar:  1.5rem;
-    --sp-section: 1.5rem;
+    --sp-section: 1rem;    /* = gap-3 lg:gap-4 của các trang danh sách */
   }
 }
 
@@ -186,4 +186,12 @@
   .slide-in-from-bottom-2 { animation: slide-in-from-bottom 0.15s ease-out; }
   .slide-in-from-left-2   { animation: slide-in-from-left   0.15s ease-out; }
   .slide-in-from-right-2  { animation: slide-in-from-right  0.15s ease-out; }
+}
+
+/* Ẩn thanh cuộn nhưng vẫn cuộn được (chuột, cảm ứng, bàn phím) — vd thân dialog đồng bộ từ file */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }

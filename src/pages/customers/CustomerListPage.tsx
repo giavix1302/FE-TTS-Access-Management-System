@@ -13,8 +13,10 @@ import {
   createBusinessCustomer,
 } from "@/api/customers.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { normalizeTaxCode, TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
+import { TAX_CODE_MESSAGE, TAX_CODE_PATTERN } from "@/utils/taxCode";
 import { formatDateTime } from "@/utils/format";
+import { PartnerChip } from "@/components/shared/PartnerChip";
+import { PartnerSwitchField } from "@/components/shared/PartnerSwitchField";
 import { applyApiErrors } from "@/utils/apiError";
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -26,6 +28,7 @@ import { AppTooltip } from "@/components/shared/AppTooltip";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { FilterToolbar } from "@/components/shared/FilterToolbar";
 import { DatePicker } from "@/components/shared/DatePicker";
+import { TaxCodeLookupInput } from "@/components/shared/TaxCodeLookupInput";
 import { ShortNameSuggestField } from "@/components/shared/ShortNameSuggestField";
 import {
   MobileSheetDialog,
@@ -56,12 +59,13 @@ import {
   getCustomerActiveBadge,
   CUSTOMER_TYPE_OPTIONS,
 } from "@/constants/customerType";
-import type { CustomerListItem, CustomerType } from "@/types/customer.types";
+import type { CustomerListItem, CustomerType, TaxPayer } from "@/types/customer.types";
 import { isValidPhone, PHONE_INPUT_PATTERN, PHONE_VALIDATION_MESSAGE } from "@/utils/phone";
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 const individualSchema = z.object({
   type: z.literal("individual"),
+  isPartner: z.boolean(),
   fullName: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên").max(200, "Tối đa 200 ký tự"),
   phone: z.string({ error: "Bắt buộc nhập số điện thoại" }).refine((value) => isValidPhone(value, true), PHONE_VALIDATION_MESSAGE),
   nationalId: z.string({ error: "Bắt buộc nhập số CCCD" }).regex(/^\d{12}$/, "Phải là 12 số"),
@@ -77,6 +81,7 @@ const individualSchema = z.object({
 
 const businessSchema = z.object({
   type: z.literal("business"),
+  isPartner: z.boolean(),
   internationalName: z.string({ error: "Bắt buộc nhập tên công ty" }).trim().min(1, "Bắt buộc nhập tên công ty").max(300, "Tối đa 300 ký tự"),
   shortName: z
     .string({ error: "Bắt buộc nhập tên viết tắt" })
@@ -120,8 +125,20 @@ function BusinessFormFields({
 }: {
   form: ReturnType<typeof useForm<BusinessForm>>;
 }) {
-  const { register, control, setValue, formState: { errors } } = form;
+  const { register, control, setValue, getValues, setError, formState: { errors } } = form;
   const [companyName, shortName] = useWatch({ control, name: ["internationalName", "shortName"] });
+
+  function applyTaxPayer(t: TaxPayer) {
+    const options = { shouldValidate: true, shouldDirty: true };
+    setValue("taxCode", t.taxId, options);
+    if (t.name) setValue("internationalName", t.name, options);
+    if (t.address) {
+      setValue("taxAddress", t.address, options);
+      // Địa chỉ văn phòng có thể khác địa chỉ đăng ký → chỉ điền khi người dùng chưa nhập
+      if (!getValues("officeAddress")) setValue("officeAddress", t.address, options);
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div>
@@ -169,10 +186,19 @@ function BusinessFormFields({
           <Label className="text-xs font-medium text-text-secondary">
             Mã số thuế <span className="text-error">*</span>
           </Label>
-          <input
-            // Chỉ bỏ khoảng trắng hai đầu, giữ dấu "-" của MST chi nhánh (BE lưu đúng dạng 0303217354-004)
-            {...register("taxCode", { setValueAs: (v) => (typeof v === "string" ? normalizeTaxCode(v) : v) })}
-            className={`${fieldClass} mt-1`}
+          <Controller
+            control={control}
+            name="taxCode"
+            render={({ field }) => (
+              <TaxCodeLookupInput
+                inputRef={field.ref}
+                value={field.value ?? ""}
+                onChange={field.onChange}
+                onFound={applyTaxPayer}
+                onError={(message) => setError("taxCode", { message })}
+                className={fieldClass}
+              />
+            )}
           />
           {errors.taxCode && (
             <p className={errClass}>{errors.taxCode.message}</p>
@@ -254,6 +280,12 @@ function BusinessFormFields({
           className={`${fieldClass} mt-1`}
         />
       </div>
+
+      <Controller
+        control={control}
+        name="isPartner"
+        render={({ field }) => <PartnerSwitchField checked={field.value} onChange={field.onChange} />}
+      />
     </div>
   );
 }
@@ -420,6 +452,12 @@ function IndividualFormFields({
           className={`${fieldClass} mt-1`}
         />
       </div>
+
+      <Controller
+        control={control}
+        name="isPartner"
+        render={({ field }) => <PartnerSwitchField checked={field.value} onChange={field.onChange} />}
+      />
     </div>
   );
 }
@@ -438,12 +476,12 @@ function CreateCustomerDialog({
 
   const individualForm = useForm<IndividualForm>({
     resolver: zodResolver(individualSchema),
-    defaultValues: { type: "individual", nationality: "Việt Nam" },
+    defaultValues: { type: "individual", isPartner: false, nationality: "Việt Nam" },
   });
 
   const businessForm = useForm<BusinessForm>({
     resolver: zodResolver(businessSchema),
-    defaultValues: { type: "business" },
+    defaultValues: { type: "business", isPartner: false },
   });
 
   const mutation = useMutation({
@@ -480,8 +518,8 @@ function CreateCustomerDialog({
 
   function handleClose() {
     onOpenChange(false);
-    individualForm.reset({ type: "individual", nationality: "Việt Nam" });
-    businessForm.reset({ type: "business" });
+    individualForm.reset({ type: "individual", isPartner: false, nationality: "Việt Nam" });
+    businessForm.reset({ type: "business", isPartner: false });
   }
 
   const typeToggle = (
@@ -601,6 +639,12 @@ export default function CustomerListPage() {
   // Ẩn field theo vai trò: hiện ******; ô tìm kiếm cũng không khớp theo field bị ẩn (docs-10122026-hidden-fields-remap)
   const hidePhone = isFieldHidden(HIDDEN_FIELDS.customers.phone);
   const hideEmail = isFieldHidden(HIDDEN_FIELDS.customers.email);
+  const hideNationalId = isFieldHidden(HIDDEN_FIELDS.customers.nationalId);
+  // Dòng phụ dưới tên: MST với doanh nghiệp, CCCD với cá nhân
+  const getIdentityText = (c: CustomerListItem) =>
+    c.customerType === "business"
+      ? c.taxCode && `MST: ${c.taxCode}`
+      : (hideNationalId || c.nationalId) && `CCCD: ${hideNationalId ? HIDDEN_VALUE_MASK : c.nationalId}`;
   const searchPlaceholder = `Tìm ${["tên", "tên viết tắt", !hidePhone && "SĐT", !hideEmail && "email"]
     .filter(Boolean)
     .join(", ")}...`;
@@ -661,6 +705,7 @@ export default function CustomerListPage() {
     {
       id: "name",
       header: "Khách hàng",
+      size: 420,
       cell: ({ row }) => {
         const c = row.original;
         return (
@@ -682,9 +727,10 @@ export default function CustomerListPage() {
                   {c.displayName}
                 </p>
               </AppTooltip>
-              {c.shortName && (
-                <p className="text-[length:var(--fs-xs)] text-text-secondary">
-                  {c.shortName}
+              {(getIdentityText(c) || c.isPartner) && (
+                <p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-xs)] text-text-secondary">
+                  {getIdentityText(c)}
+                  <PartnerChip isPartner={c.isPartner} className="px-2 text-[10px]" />
                 </p>
               )}
             </div>
@@ -695,6 +741,7 @@ export default function CustomerListPage() {
     {
       id: "type",
       header: "Loại",
+      size: 130,
       cell: ({ row }) => {
         const { label, className } = getCustomerTypeBadge(row.original.customerType);
         return (
@@ -709,6 +756,7 @@ export default function CustomerListPage() {
     {
       id: "phone",
       header: "Điện thoại",
+      size: 120,
       cell: ({ row }) => (
         <span className="text-text-secondary text-[length:var(--fs-sm)]">
           {hidePhone ? HIDDEN_VALUE_MASK : displayOptionalValue(row.original.phone)}
@@ -718,15 +766,19 @@ export default function CustomerListPage() {
     {
       id: "email",
       header: "Email",
+      size: 142,
       cell: ({ row }) => (
-        <span className="text-text-secondary text-[length:var(--fs-sm)]">
-          {hideEmail ? HIDDEN_VALUE_MASK : displayOptionalValue(row.original.email)}
-        </span>
+        <AppTooltip content={hideEmail ? undefined : row.original.email} onlyWhenTruncated>
+          <p className="truncate text-text-secondary text-[length:var(--fs-sm)]">
+            {hideEmail ? HIDDEN_VALUE_MASK : displayOptionalValue(row.original.email)}
+          </p>
+        </AppTooltip>
       ),
     },
     {
       id: "status",
       header: "Trạng thái",
+      size: 120,
       cell: ({ row }) => {
         const { label, className } = getCustomerActiveBadge(row.original.isActive);
         return (
@@ -744,7 +796,7 @@ export default function CustomerListPage() {
     {
       id: "updated_at",
       header: "Cập nhật lần cuối",
-      size: 170,
+      size: 168,
       cell: ({ row }) => (
         <span className="whitespace-nowrap text-[length:var(--fs-sm)] text-text-secondary">
           {formatDateTime(row.original.updatedAt)}
@@ -840,6 +892,8 @@ export default function CustomerListPage() {
           onPaginationChange={setPagination}
           onRowClick={(row) => navigate(`/customers/${row.id}`)}
           noWrap
+          // Tổng size các cột; hẹp hơn thì cuộn ngang, rộng hơn thì giãn theo tỉ lệ
+          minTableWidth={1100}
           emptyTitle={isError ? "Không tải được danh sách khách hàng" : "Không tìm thấy khách hàng nào"}
           emptyDescription={
             isError ? "Đã có lỗi khi tải dữ liệu, vui lòng thử lại" : "Thử thay đổi bộ lọc hoặc thêm khách hàng mới"
@@ -908,9 +962,10 @@ export default function CustomerListPage() {
                     <p className="font-medium text-[length:var(--fs-base)] text-text-primary truncate">
                       {c.displayName}
                     </p>
-                    {c.shortName && (
-                      <p className="text-[length:var(--fs-xs)] text-text-secondary">
-                        {c.shortName}
+                    {(getIdentityText(c) || c.isPartner) && (
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[length:var(--fs-xs)] text-text-secondary">
+                        {getIdentityText(c)}
+                        <PartnerChip isPartner={c.isPartner} className="px-2 text-[10px]" />
                       </p>
                     )}
                   </div>

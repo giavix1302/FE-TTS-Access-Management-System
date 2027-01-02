@@ -1,8 +1,10 @@
 // Giữ trang đang mở (vd. link QR /vehicles/qr/:code) để đăng nhập xong quay lại
 
+const HOME_PATH = "/dashboard";
+
 export const buildLoginUrl = (): string => {
   const { pathname, search } = window.location;
-  if (pathname === "/" || pathname.startsWith("/login")) return "/login";
+  if (pathname === "/" || pathname === HOME_PATH || pathname.startsWith("/login")) return "/login";
   return `/login?redirect=${encodeURIComponent(pathname + search)}`;
 };
 
@@ -30,4 +32,4 @@ export const consumeLoginNotice = (): string | null => {
 
 // Chỉ chấp nhận path nội bộ — chặn open redirect (//evil.com, /\evil.com, https://...)
 export const getSafeRedirect = (raw: string | null): string =>
-  raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") ? raw : "/";
+  raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") ? raw : HOME_PATH;

@@ -241,7 +241,7 @@ function InvoiceDialog({
       applyApiErrors(
         err,
         setError,
-        ['invoiceSymbol', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount'],
+        ['invoiceSymbol', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount'],
         getServiceErrorMessage(err),
       )
       if (isConcurrentUpdateError(err)) handleClose(false)
@@ -310,6 +310,7 @@ function InvoiceDialog({
           <div className="space-y-1">
             <Label>Số hóa đơn</Label>
             <Input {...register('invoiceNumber')} placeholder="Điền sau khi xuất trên MISA/FAST" />
+            {errors.invoiceNumber && <p className="text-xs text-error">{errors.invoiceNumber.message}</p>}
           </div>
         </div>
 

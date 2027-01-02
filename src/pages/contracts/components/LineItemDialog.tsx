@@ -23,6 +23,15 @@ import {
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { createLineItem, updateLineItem } from "@/api/contracts.api";
 import { getServiceCatalog } from "@/api/service-catalog.api";
+import {
+  hasAtMost2Decimals,
+  LINE_AMOUNT_MAX,
+  LINE_QUANTITY_MAX,
+  LINE_QUANTITY_MAX_MESSAGE,
+  LINE_TOTAL_MAX_MESSAGE,
+  MAX_2_DECIMALS_MESSAGE,
+  UNIT_PRICE_MAX_MESSAGE,
+} from "@/constants/inputLimits";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { usePermission } from "@/hooks/usePermission";
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
@@ -35,22 +44,22 @@ import { cn } from "@/lib/utils";
 import { HiddenFieldNote } from "@/components/shared/HiddenFieldNote";
 import type { LineItem } from "@/types/contract.types";
 
-// Đơn giá / số lượng: > 0, decimal(18,2). Gửi JSON number, giới hạn 2 số lẻ ở ô nhập
-const hasAtMost2Decimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
-
+// Đơn giá / số lượng: > 0, decimal(18,2). Gửi JSON number, giới hạn theo constants/inputLimits.ts
 const lineSchema = z.object({
   serviceId: z.string().optional(),
   unit: z.string({ error: "Vui lòng chọn đơn vị" }).min(1, "Vui lòng chọn đơn vị"),
   // Bắt buộc kiểm ở onSubmit: sửa dòng mà đơn giá đang bị ẩn thì ô trống = giữ nguyên
-  unitPrice: z.number({ error: "Bắt buộc nhập đơn giá" }).positive("Đơn giá phải lớn hơn 0").optional(),
+  unitPrice: z.number({ error: "Bắt buộc nhập đơn giá" }).positive("Đơn giá phải lớn hơn 0").max(LINE_AMOUNT_MAX, UNIT_PRICE_MAX_MESSAGE).optional(),
   quantity: z
     .number({ error: "Bắt buộc nhập số lượng" })
     .positive("Số lượng phải lớn hơn 0")
-    .refine(hasAtMost2Decimals, "Tối đa 2 chữ số thập phân"),
+    .max(LINE_QUANTITY_MAX, LINE_QUANTITY_MAX_MESSAGE)
+    .refine(hasAtMost2Decimals, MAX_2_DECIMALS_MESSAGE),
   duration: z
     .number()
     .positive("Thời gian phải lớn hơn 0")
     .max(3650, "Tối đa 3650")
+    .refine(hasAtMost2Decimals, MAX_2_DECIMALS_MESSAGE)
     .optional(),
   sortOrder: z.number().int("Thứ tự phải là số nguyên").optional(),
   note: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
@@ -232,6 +241,11 @@ export function LineItemDialog({
     const serviceAllowsVehicle = isEdit ? editItem.service.allowVehicle : selectedService?.allowVehicle;
     if (serviceAllowsVehicle && !Number.isInteger(v.quantity)) {
       setError("quantity", { message: "Dòng thuê xe yêu cầu số lượng xe là số nguyên" });
+      return;
+    }
+    // Đơn giá bị ẩn, ô trống: không tính được, để BE kiểm tra
+    if ((v.unitPrice ?? 0) * v.quantity * (v.duration ?? 1) > LINE_AMOUNT_MAX) {
+      setError("unitPrice", { message: LINE_TOTAL_MAX_MESSAGE });
       return;
     }
     mutation.mutate(v);

@@ -208,6 +208,7 @@ export function ExpenseFormDialog({ expense, onClose }: { expense?: ExpenseDetai
     }) => (expense ? updateExpense(expense.id, body) : createExpense(body as CreateExpenseInput)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.expenses.all });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard.charts });
       toast.success(isEdit ? "Đã cập nhật khoản chi" : "Đã thêm khoản chi");
       onClose();
     },

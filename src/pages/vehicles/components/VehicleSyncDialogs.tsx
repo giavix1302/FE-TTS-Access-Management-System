@@ -73,7 +73,7 @@ export function InsuranceSyncDialog({ vehicleId, record, file, onClose }: Record
         const doc = await uploadDocument({ file: f, doc_type: "insurance", is_temp: true });
         return { documentId: doc.id, fileName: doc.fileName, sasUrl: doc.sasUrl };
       }}
-      compare={(documentId) => syncExtractInsurance(vehicleId, record.id, documentId)}
+      compare={(documentId, signal) => syncExtractInsurance(vehicleId, record.id, documentId, signal)}
       update={(body) => updateVehicleInsurance(vehicleId, record.id, body)}
       onApplied={() => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.insurance(vehicleId) });
@@ -106,7 +106,7 @@ export function InspectionSyncDialog({ vehicleId, record, file, onClose }: Recor
         const doc = await uploadDocument({ file: f, doc_type: "inspection", is_temp: true });
         return { documentId: doc.id, fileName: doc.fileName, sasUrl: doc.sasUrl };
       }}
-      compare={(documentId) => syncExtractInspection(vehicleId, record.id, documentId)}
+      compare={(documentId, signal) => syncExtractInspection(vehicleId, record.id, documentId, signal)}
       update={(body) => updateVehicleInspection(vehicleId, record.id, body)}
       // File kiểm định có thông số xe đang trống → khối "Bổ sung thông tin xe", áp dụng = PUT /vehicles/{id}
       applyVehicleFill={(body) => updateVehicle(vehicleId, body)}
@@ -167,7 +167,7 @@ export function VehicleProfileSyncDialog({
           return { fileName: f.name, sasUrl: "" };
         }
       }}
-      compare={() => syncExtractVehicle(vehicle.id)}
+      compare={(_documentId, signal) => syncExtractVehicle(vehicle.id, signal)}
       update={(body) => updateVehicle(vehicle.id, body)}
       onApplied={() => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });

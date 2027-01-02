@@ -32,7 +32,7 @@ export function FolderTree({ folders, selectedId, onSelect, blockedIds }: Folder
   const [prevSelectedId, setPrevSelectedId] = useState(selectedId);
   if (prevSelectedId !== selectedId) {
     setPrevSelectedId(selectedId);
-    setToggled((prev) => new Map([...prev].filter(([id, open]) => open || (id !== DRIVE_ROOT_KEY && !openIds.has(id)))));
+    setToggled((prev) => new Map([...prev].filter(([id, open]) => open || !openIds.has(id))));
   }
 
   // Thư mục đang mở nằm ngoài khung → cuộn cây tới đó
@@ -41,7 +41,6 @@ export function FolderTree({ folders, selectedId, onSelect, blockedIds }: Folder
     rootRef.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
   }, [selectedId, folders]);
 
-  const rootOpen = toggled.get(DRIVE_ROOT_KEY) ?? true;
   const renderToggle = (id: string, name: string, open: boolean) => (
     <button
       type="button"
@@ -61,9 +60,10 @@ export function FolderTree({ folders, selectedId, onSelect, blockedIds }: Folder
       selected && "bg-primary-light font-medium text-primary",
     );
 
-  // Mỗi thư mục một dòng, không cuộn ngang. ml-3 = tâm mũi tên của thư mục cha → đường dọc thẳng dưới mũi tên
+  // Mỗi thư mục một dòng, không cuộn ngang. ml-3 = đường dọc thẳng dưới mũi tên của thư mục cha;
+  // gốc luôn mở, không có mũi tên → cấp 1 không thụt, không có đường dọc
   const renderLevel = (parentKey: string, parentBlocked: boolean, depth: number) => (
-    <ul className={cn("flex flex-col gap-0.5", depth <= MAX_INDENT_DEPTH && "ml-3 border-l border-border")}>
+    <ul className={cn("flex flex-col gap-0.5", depth > 1 && depth <= MAX_INDENT_DEPTH && "ml-3 border-l border-border")}>
       {(childrenOf.get(parentKey) ?? []).map((folder) => {
         const blocked = parentBlocked || !!blockedIds?.has(folder.id);
         const hasChildren = childrenOf.has(folder.id);
@@ -99,7 +99,6 @@ export function FolderTree({ folders, selectedId, onSelect, blockedIds }: Folder
   return (
     <div ref={rootRef} className="flex min-w-0 flex-col gap-0.5">
       <div className="flex items-center">
-        {folders.length > 0 && renderToggle(DRIVE_ROOT_KEY, DRIVE_ROOT_LABEL, rootOpen)}
         <button
           type="button"
           aria-current={selectedId === null || undefined}
@@ -110,7 +109,7 @@ export function FolderTree({ folders, selectedId, onSelect, blockedIds }: Folder
           {DRIVE_ROOT_LABEL}
         </button>
       </div>
-      {folders.length > 0 && rootOpen && renderLevel(DRIVE_ROOT_KEY, false, 1)}
+      {folders.length > 0 && renderLevel(DRIVE_ROOT_KEY, false, 1)}
     </div>
   );
 }

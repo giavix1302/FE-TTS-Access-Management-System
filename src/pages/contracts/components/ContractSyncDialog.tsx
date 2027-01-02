@@ -81,7 +81,7 @@ export function ContractSyncDialog({
         const doc = await uploadDocument({ file: f, doc_type: "contract", is_temp: true });
         return { documentId: doc.id, fileName: doc.fileName, sasUrl: doc.sasUrl };
       }}
-      compare={(documentId) => syncExtractContract(contractId, documentId)}
+      compare={(documentId, signal) => syncExtractContract(contractId, documentId, signal)}
       update={(body) => updateContract(contractId, body)}
       lines={{ contractId }}
       onApplied={() => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all })}

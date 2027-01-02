@@ -22,10 +22,13 @@ export interface PageMeta {
 export interface VehicleCurrentContract {
   id: string;
   contractNumber?: string | null;
+  contractType?: "rental" | "framework";
   // Dữ liệu cũ có thể là completed / cancelled
   status: "not_started" | "active" | "completed" | "cancelled";
   siteAddress?: string | null;
   customerName?: string | null;
+  /** true = xe đang cho công ty đối tác thuê (HĐ loại nào cũng vậy) */
+  customerIsPartner?: boolean;
 }
 
 // GET /vehicles — item danh sách

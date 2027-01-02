@@ -84,6 +84,7 @@ export function ExpenseCategoryFormDialog({
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.expenseCategories.all });
       // Tên loại + cờ nhạy cảm áp dụng ngay cho khoản đã khai
       if (category) queryClient.invalidateQueries({ queryKey: QUERY_KEYS.expenses.all });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard.charts });
       toast.success(category ? "Đã cập nhật loại chi phí" : "Đã thêm loại chi phí");
       onClose();
     },

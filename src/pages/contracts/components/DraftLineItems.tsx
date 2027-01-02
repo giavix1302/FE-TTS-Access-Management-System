@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AppTooltip } from "@/components/shared/AppTooltip";
+import { DatePicker } from "@/components/shared/DatePicker";
+import { PartnerVehiclePicker } from "@/pages/contracts/components/PartnerVehiclePicker";
+import { VehicleSourceToggle, type VehicleSource } from "@/pages/contracts/components/VehicleSourceToggle";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
 import { getServiceCatalog } from "@/api/service-catalog.api";
 import { getVehicles } from "@/api/vehicles.api";
@@ -23,8 +26,9 @@ import {
   getDraftTotal,
   type LineErrors,
   type LineItemDraft,
+  type VehicleDraft,
 } from "@/utils/draftLineItems";
-import { formatCurrency, shortId } from "@/utils/format";
+import { formatCurrency, shortId, todayInVietnam } from "@/utils/format";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { ExtractedFileTotals } from "@/types/contract.types";
 
@@ -93,6 +97,56 @@ function LineVehicleSelect({
   );
 }
 
+// Thêm xe vào dòng: xe công ty hoặc xe đối tác (HĐ nguyên tắc với đối tác chỉ có xe công ty)
+function LineVehicleAdd({
+  enabled,
+  allowPartner,
+  excludeIds,
+  disabled,
+  onPick,
+  onQuickAddOpenChange,
+}: {
+  enabled: boolean;
+  allowPartner: boolean;
+  excludeIds: string[];
+  disabled: boolean;
+  onPick: (vehicle: Pick<VehicleDraft, "vehicle_id" | "label" | "partner">) => void;
+  onQuickAddOpenChange: (open: boolean) => void;
+}) {
+  const { hasPermission } = usePermission();
+  const canPickCompany = hasPermission("vehicles.view");
+  const [source, setSource] = useState<VehicleSource>(canPickCompany ? "company" : "partner");
+  const isPartner = allowPartner && source === "partner";
+  return (
+    <div className="space-y-2">
+      {allowPartner && canPickCompany && <VehicleSourceToggle value={source} onChange={setSource} />}
+      {isPartner ? (
+        <PartnerVehiclePicker
+          excludeIds={excludeIds}
+          disabled={disabled}
+          placeholder="Chọn thêm xe đối tác"
+          onQuickAddOpenChange={onQuickAddOpenChange}
+          onChange={(v) =>
+            onPick({ vehicle_id: v.id, label: `${v.model} · ${v.serialNumber}`, partner: v.partnerName })
+          }
+        />
+      ) : canPickCompany ? (
+        <LineVehicleSelect
+          enabled={enabled}
+          excludeIds={excludeIds}
+          disabled={disabled}
+          onPick={(v) => onPick({ vehicle_id: v.id, label: v.label })}
+        />
+      ) : null}
+      <p className="text-xs text-text-secondary">
+        {isPartner
+          ? "Chỉ hiện xe đối tác đang rảnh. Ngày giao và ngày trả nhập tay."
+          : "Gán xe chỉ giữ xe cho hợp đồng. Ngày xuất bãi tự ghi khi xe chuyển sang Đang cho thuê."}
+      </p>
+    </div>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 interface DraftLineItemsProps {
   lineItems: LineItemDraft[];
@@ -109,6 +163,8 @@ interface DraftLineItemsProps {
   emptyHint?: string;
   /** false (báo giá): ẩn toàn bộ phần chọn xe và không tải xe at_yard. Mặc định true (HĐ / phụ lục) */
   withVehicles?: boolean;
+  /** HĐ nguyên tắc với đối tác: ẩn số ngày làm, không chọn được xe đối tác */
+  partnerFramework?: boolean;
   /** Nhãn dòng tổng cuối khối (mặc định "Tổng cộng") */
   totalLabel?: string;
   /** Chú thích dưới dòng tổng */
@@ -132,6 +188,7 @@ export function DraftLineItems({
   title = "Dịch vụ & xe",
   emptyHint = "Chưa có dịch vụ nào",
   withVehicles = true,
+  partnerFramework = false,
   totalLabel = "Tổng cộng",
   totalNote,
   hideTotal: hideTotalProp = false,
@@ -155,7 +212,7 @@ export function DraftLineItems({
   // Dịch vụ đã xóa không còn trong danh sách → mọi dịch vụ trả về đều chọn được
   const services: ServiceOption[] = serviceCatalogRes?.data ?? [];
   const catalogEmpty = canViewCatalog && !!serviceCatalogRes && services.length === 0;
-  // Xe đã chọn ở mọi dòng của form → loại khỏi danh sách (BE 409 VEHICLE_ALREADY_IN_CONTRACT nếu trùng)
+  // Xe đã chọn ở mọi dòng của form (gồm cả id xe đối tác — BE chỉ bỏ qua id lạ) → loại khỏi danh sách (BE 409 VEHICLE_ALREADY_IN_CONTRACT nếu trùng)
   const allSelectedVehicleIds = lineItems.flatMap((li) => li.vehicles.map((vehicle) => vehicle.vehicle_id));
 
   const draftTotal = getDraftTotal(lineItems);
@@ -295,7 +352,9 @@ export function DraftLineItems({
                       <Label className="text-sm">
                         Đơn vị <span className="text-error">*</span>
                       </Label>
-                      <Select value={item.unit} onValueChange={(unit) => patchLine(item._key, { unit })}>
+                      {/* Radix Select tự bắn "" khi giá trị và danh sách đổi cùng lúc (vừa chọn dịch vụ) → bỏ qua,
+                          không thì đơn vị vừa điền sẵn bị xóa */}
+                      <Select value={item.unit} onValueChange={(unit) => unit && patchLine(item._key, { unit })}>
                         <SelectTrigger>
                           <SelectValue placeholder="Chọn đơn vị" />
                         </SelectTrigger>
@@ -389,15 +448,28 @@ export function DraftLineItems({
                         {item.vehicles.length > 0 && (
                           <div className="space-y-2">
                             {item.vehicles.map((vehicleDraft, vehicleIndex) => {
-                              const vehicleError = lineError[`vehicles[${vehicleIndex}].vehicleId`];
+                              const vehicleErrors = ["vehicleId", "partnerVehicleId", "deployDate", "workDays"]
+                                .map((field) => lineError[`vehicles[${vehicleIndex}].${field}`])
+                                .filter(Boolean);
+                              const patchVehicle = (patch: Partial<VehicleDraft>) =>
+                                patchLine(item._key, {
+                                  vehicles: item.vehicles.map((entry) =>
+                                    entry.vehicle_id === vehicleDraft.vehicle_id ? { ...entry, ...patch } : entry,
+                                  ),
+                                });
                               return (
                                 <div
                                   key={vehicleDraft.vehicle_id}
                                   className="space-y-2 rounded-md border border-border bg-bg-card p-2"
                                 >
                                   <div className="flex items-center justify-between text-xs font-medium text-text-primary">
-                                    <span>
+                                    <span className="min-w-0 break-words">
                                       {vehicleDraft.label ?? `Xe #${shortId(vehicleDraft.vehicle_id)}`}
+                                      {vehicleDraft.partner != null && (
+                                        <span className="block font-normal text-warning">
+                                          Xe đối tác: {vehicleDraft.partner}
+                                        </span>
+                                      )}
                                     </span>
                                     <button
                                       type="button"
@@ -414,55 +486,57 @@ export function DraftLineItems({
                                       <X size={14} />
                                     </button>
                                   </div>
-                                  <Input
-                                    type="number"
-                                    min={0}
-                                    max={3650}
-                                    step={1}
-                                    value={vehicleDraft.work_days || ""}
-                                    onChange={(event) =>
-                                      patchLine(item._key, {
-                                        vehicles: item.vehicles.map((entry) =>
-                                          entry.vehicle_id === vehicleDraft.vehicle_id
-                                            ? { ...entry, work_days: Number(event.target.value) }
-                                            : entry,
-                                        ),
-                                      })
-                                    }
-                                    placeholder="Số ngày làm"
-                                  />
+                                  {vehicleDraft.partner != null && (
+                                    <DatePicker
+                                      value={vehicleDraft.deploy_date}
+                                      onChange={(deploy_date) => patchVehicle({ deploy_date })}
+                                      placeholder="Ngày giao (để trống nếu chưa giao)"
+                                      maxDate={todayInVietnam()}
+                                    />
+                                  )}
+                                  {!partnerFramework && (
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={3650}
+                                      step={1}
+                                      value={vehicleDraft.work_days || ""}
+                                      onChange={(event) => patchVehicle({ work_days: Number(event.target.value) })}
+                                      placeholder="Số ngày làm"
+                                    />
+                                  )}
                                   <Input
                                     value={vehicleDraft.note}
                                     maxLength={500}
-                                    onChange={(event) =>
-                                      patchLine(item._key, {
-                                        vehicles: item.vehicles.map((entry) =>
-                                          entry.vehicle_id === vehicleDraft.vehicle_id
-                                            ? { ...entry, note: event.target.value }
-                                            : entry,
-                                        ),
-                                      })
-                                    }
+                                    onChange={(event) => patchVehicle({ note: event.target.value })}
                                     placeholder="Ghi chú giao xe"
                                   />
-                                  {vehicleError && <p className="text-xs text-error">{vehicleError}</p>}
+                                  {vehicleErrors.map((message) => (
+                                    <p key={message} className="text-xs text-error">{message}</p>
+                                  ))}
                                 </div>
                               );
                             })}
                           </div>
                         )}
-                        <p className="text-xs text-text-secondary">
-                          Gán xe chỉ giữ xe cho hợp đồng. Ngày xuất bãi tự ghi khi xe chuyển sang Đang cho thuê.
-                        </p>
-                        <LineVehicleSelect
+                        <LineVehicleAdd
                           enabled={enabled}
+                          allowPartner={!partnerFramework}
                           excludeIds={allSelectedVehicleIds}
                           disabled={item.vehicles.length >= (item.quantity ?? 0)}
+                          // Không qua patchLine: mở / đóng khối không được xóa lỗi đang hiện của dòng
+                          onQuickAddOpenChange={(open) =>
+                            setLineItems((prev) =>
+                              prev.map((li) =>
+                                li._key === item._key ? { ...li, partner_quick_add_open: open } : li,
+                              ),
+                            )
+                          }
                           onPick={(vehicle) =>
                             patchLine(item._key, {
                               vehicles: [
                                 ...item.vehicles,
-                                { vehicle_id: vehicle.id, label: vehicle.label, work_days: 0, note: "" },
+                                { ...vehicle, work_days: 0, note: "" },
                               ],
                             })
                           }

@@ -23,6 +23,8 @@ export interface CustomerListItem {
   phone?: string;
   email?: string;
   isActive: boolean;
+  /** Công ty mình có thuê xe của họ → HĐ nguyên tắc có thêm xe + hóa đơn đối tác */
+  isPartner?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,6 +34,8 @@ export interface IndividualCustomer {
   id: string;
   customerType: "individual";
   isActive: boolean;
+  /** Công ty mình có thuê xe của họ → HĐ nguyên tắc có thêm xe + hóa đơn đối tác */
+  isPartner?: boolean;
   fullName: string;
   dateOfBirth?: string;
   gender?: CustomerGender;
@@ -57,6 +61,8 @@ export interface BusinessCustomer {
   id: string;
   customerType: "business";
   isActive: boolean;
+  /** Công ty mình có thuê xe của họ → HĐ nguyên tắc có thêm xe + hóa đơn đối tác */
+  isPartner?: boolean;
   internationalName: string;
   shortName: string;
   taxCode?: string;
@@ -119,6 +125,7 @@ export interface ContactDetail extends Contact {
 export interface CustomerContractItem {
   id: string;
   contractNumber?: string;
+  contractType?: "rental" | "framework";
   status: CustomerContractStatus;
   startDate: string;
   /** Không có khi HĐ chưa gán xe */

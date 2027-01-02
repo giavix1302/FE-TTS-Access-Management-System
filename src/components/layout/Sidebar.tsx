@@ -36,7 +36,7 @@ interface NavItem {
 }
 
 const NAV_MAIN: NavItem[] = [
-  { label: "Tổng quan", icon: LayoutDashboard, to: "/", exact: true },
+  { label: "Tổng quan", icon: LayoutDashboard, to: "/dashboard", exact: true },
 ];
 
 const NAV_BUSINESS: NavItem[] = [

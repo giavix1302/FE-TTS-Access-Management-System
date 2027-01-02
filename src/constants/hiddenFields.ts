@@ -1,5 +1,5 @@
 // Ẩn field theo vai trò (docs-12122026-hidden-fields-totals-null, bổ sung docs-10122026-hidden-fields-remap). Key = `bảng.cột`,
-// trùng danh mục `HiddenFields.cs` của BE — 23 key (tiền trước thuế / thuế / tổng gộp thành 1 key `<bảng>.totals`).
+// trùng danh mục `HiddenFields.cs` của BE — 25 key (tiền trước thuế / thuế / tổng gộp thành 1 key `<bảng>.totals`).
 // CHỈ che khi ĐỌC (danh sách, chi tiết, response POST/PUT). Thêm / sửa KHÔNG bị chặn: form hiện đủ mọi ô, BE lưu bình thường.
 // Field bị ẩn VẪN CÓ key trong response, giá trị `null` (12/12) → đừng hiểu thành 0 / chuỗi rỗng, hiện "—" hoặc bỏ ô.
 // Danh mục đầy đủ (nhãn) đọc từ `GET /roles/hideable-fields` — ở đây chỉ là key FE dùng để ẩn UI.
@@ -47,6 +47,12 @@ export const HIDDEN_FIELDS = {
   invoices: {
     totals: "contract_invoices.totals",
   },
+  paymentRequests: {
+    totals: "contract_payment_requests.totals",
+  },
+  partnerInvoices: {
+    totals: "contract_partner_invoices.totals",
+  },
   incidents: {
     costAmount: "contract_incidents.cost_amount",
   },
@@ -86,6 +92,8 @@ export const HIDDEN_FIELD_ENTITY_LABEL: Record<string, string> = {
   contract_addendums: "Phụ lục",
   contract_acceptance_records: "Biên bản nghiệm thu",
   contract_invoices: "Hóa đơn",
+  contract_payment_requests: "Đề nghị thanh toán",
+  contract_partner_invoices: "Hóa đơn đối tác",
   contract_incidents: "Sự cố",
   quotations: "Báo giá",
 };

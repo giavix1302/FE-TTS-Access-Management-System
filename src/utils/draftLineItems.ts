@@ -1,6 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  hasAtMost2Decimals,
+  LINE_AMOUNT_MAX,
+  LINE_QUANTITY_MAX,
+  LINE_QUANTITY_MAX_MESSAGE,
+  LINE_TOTAL_MAX_MESSAGE,
+  MAX_2_DECIMALS_MESSAGE,
+  UNIT_PRICE_MAX_MESSAGE,
+} from "@/constants/inputLimits";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
 import { applyApiErrors, getApiError } from "@/utils/apiError";
+import { PARTNER_QUICK_ADD_OPEN_MESSAGE } from "@/utils/partnerVehicle";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import type { CreateContractLineItemInput, ExtractedLineItem } from "@/types/contract.types";
 import type { QuotationLineInput, QuotationLineItem } from "@/types/quotation.types";
@@ -10,7 +20,12 @@ import type { QuotationLineInput, QuotationLineItem } from "@/types/quotation.ty
 // Phần giao diện: pages/contracts/components/DraftLineItems.tsx
 
 export interface VehicleDraft {
+  /** Id xe công ty, hoặc id xe đối tác khi có `partner` */
   vehicle_id: string;
+  /** Xe đối tác: tên đối tác (hiển thị). Không có = xe công ty */
+  partner?: string;
+  /** Ngày giao, chỉ xe đối tác (xe công ty BE tự ghi khi xe chuyển sang Đang cho thuê) */
+  deploy_date?: string;
   /** Chỉ để hiển thị trong form (danh sách xe lọc phía BE nên xe đã chọn có thể không còn trong trang kết quả) — không gửi lên BE */
   label?: string;
   work_days: number;
@@ -34,6 +49,8 @@ export interface LineItemDraft {
   duration: number | undefined;
   // Dòng thuê xe chọn tối đa quantity xe; AI không tự chọn xe.
   vehicles: VehicleDraft[];
+  /** Khối "Thêm xe đối tác" của dòng đang mở → chặn lưu. Chỉ dùng trong form, không gửi lên BE */
+  partner_quick_add_open?: boolean;
   // Ghi chú dòng (BE `note`, ≤ 500) — BE không có field description riêng cho dòng
   note: string;
 }
@@ -44,7 +61,7 @@ export type LineErrors = Record<string, Record<string, string>>;
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Lỗi BE theo dòng: `lineItems[1].unit`, `lineItems[0].vehicles[1].vehicleId`
 const LINE_ERROR_FIELD =
-  /^lineItems\[(\d+)\]\.(serviceId|unit|unitPrice|quantity|duration|note|vehicles\[\d+\]\.vehicleId)$/;
+  /^lineItems\[(\d+)\]\.(serviceId|unit|unitPrice|quantity|duration|note|vehicles\[\d+\]\.(?:vehicleId|partnerVehicleId|deployDate|workDays))$/;
 
 export function createEmptyLineDraft(): LineItemDraft {
   return {
@@ -112,11 +129,33 @@ export function validateLineDrafts(lines: LineItemDraft[]): string | null {
   ) {
     return "Số ngày làm của xe phải là số nguyên từ 0 đến 3650";
   }
+  if (lines.some((li) => li.partner_quick_add_open)) return PARTNER_QUICK_ADD_OPEN_MESSAGE;
   return null;
 }
 
+/** Giới hạn số của BE (`constants/inputLimits.ts`), lỗi gắn vào đúng ô. null = hợp lệ. Gọi sau `validateLineDrafts` */
+export function validateLineLimits(lines: LineItemDraft[]): LineErrors | null {
+  const errors: LineErrors = {};
+  for (const li of lines) {
+    const line: Record<string, string> = {};
+    const [price, quantity, duration] = [li.unit_price ?? 0, li.quantity ?? 0, li.duration ?? 1];
+    if (quantity > LINE_QUANTITY_MAX) line.quantity = LINE_QUANTITY_MAX_MESSAGE;
+    else if (!hasAtMost2Decimals(quantity)) line.quantity = MAX_2_DECIMALS_MESSAGE;
+    if (!hasAtMost2Decimals(duration)) line.duration = MAX_2_DECIMALS_MESSAGE;
+    if (price > LINE_AMOUNT_MAX) line.unitPrice = UNIT_PRICE_MAX_MESSAGE;
+    else if (!hasAtMost2Decimals(price)) line.unitPrice = MAX_2_DECIMALS_MESSAGE;
+    else if (price * quantity * duration > LINE_AMOUNT_MAX) line.unitPrice = LINE_TOTAL_MAX_MESSAGE;
+    if (Object.keys(line).length) errors[li._key] = line;
+  }
+  return Object.keys(errors).length ? errors : null;
+}
+
 /** Nháp → `lineItems[]` của POST /contracts và POST /contracts/{id}/addendums */
-export function buildLineItemsPayload(lines: LineItemDraft[]): CreateContractLineItemInput[] {
+// HĐ nguyên tắc với đối tác (`partnerFramework`): không gửi số ngày làm (400 WORK_DAYS_NOT_ALLOWED) và không có xe đối tác
+export function buildLineItemsPayload(
+  lines: LineItemDraft[],
+  partnerFramework = false,
+): CreateContractLineItemInput[] {
   return lines.map((li, index) => ({
     serviceId: li.service_id!,
     unitPrice: li.unit_price!,
@@ -128,8 +167,13 @@ export function buildLineItemsPayload(lines: LineItemDraft[]): CreateContractLin
     ...(li.allow_vehicle && li.vehicles.length > 0
       ? {
           vehicles: li.vehicles.map((vehicle) => ({
-            vehicleId: vehicle.vehicle_id,
-            workDays: vehicle.work_days,
+            ...(vehicle.partner != null
+              ? {
+                  partnerVehicleId: vehicle.vehicle_id,
+                  ...(vehicle.deploy_date ? { deployDate: vehicle.deploy_date } : {}),
+                }
+              : { vehicleId: vehicle.vehicle_id }),
+            ...(partnerFramework ? {} : { workDays: vehicle.work_days }),
             ...(vehicle.note.trim() ? { note: vehicle.note.trim() } : {}),
           })),
         }
@@ -206,8 +250,13 @@ export function applyLineItemApiErrors(
   );
   // Xe vừa chọn không còn gán được → làm mới dropdown để chọn xe khác
   const { code } = getApiError(err);
-  if (code === "VEHICLE_NOT_ASSIGNABLE" || code === "VEHICLE_ALREADY_IN_CONTRACT") {
+  if (
+    code === "VEHICLE_NOT_ASSIGNABLE" ||
+    code === "VEHICLE_ALREADY_IN_CONTRACT" ||
+    code === "PARTNER_VEHICLE_NOT_FOUND"
+  ) {
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.partnerVehiclesAll });
   }
   return { lineErrors, mapped };
 }

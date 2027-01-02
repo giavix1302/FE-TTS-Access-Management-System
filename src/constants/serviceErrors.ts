@@ -31,6 +31,18 @@ const ERROR_MESSAGES: Record<string, string> = {
   ADDENDUM_HAS_LINE_ITEMS: "Phụ lục còn dòng dịch vụ, hãy xóa các dòng trước khi xóa phụ lục",
   AMOUNT_MISMATCH: "Tiền trước thuế + VAT lệch quá 1.000₫ so với tổng tiền",
   ADDENDUM_START_BEFORE_CONTRACT: "Ngày bắt đầu phụ lục không được trước ngày bắt đầu hợp đồng",
+  // Hợp tác với công ty đối tác (docs-29122026-framework-contract §8)
+  WORK_DAYS_NOT_ALLOWED: "Hợp đồng nguyên tắc với đối tác không nhập số ngày làm",
+  CONTRACT_NOT_FRAMEWORK: "Chỉ thao tác được trong hợp đồng nguyên tắc",
+  CUSTOMER_NOT_PARTNER: "Khách hàng này chưa được đánh dấu là đối tác",
+  CUSTOMER_PARTNER_IN_USE: "Đối tác còn xe hoặc hóa đơn đối tác nên chưa bỏ đánh dấu được",
+  CUSTOMER_CONTRACT_INVALID: "Hợp đồng khách không hợp lệ, vui lòng chọn hợp đồng khác",
+  PARTNER_VEHICLE_NOT_ALLOWED: "Hợp đồng nguyên tắc với đối tác chỉ gán được xe của công ty",
+  PAYMENT_REQUEST_NOT_FOUND: "Không tìm thấy đề nghị thanh toán",
+  PARTNER_INVOICE_NOT_FOUND: "Không tìm thấy hóa đơn đối tác",
+  PARTNER_VEHICLE_NOT_FOUND: "Không tìm thấy xe đối tác hoặc xe đã bị xóa",
+  PARTNER_VEHICLE_SERIAL_EXISTS: "Số chế tạo đã có trong danh sách xe của đối tác này",
+  PARTNER_VEHICLE_IN_USE: "Xe đang ở trong một hợp đồng, nhập ngày trả hoặc gỡ xe khỏi hợp đồng trước",
   CUSTOMER_NOT_FOUND: "Không tìm thấy khách hàng",
   CUSTOMER_INACTIVE: "Khách hàng đã ngừng hoạt động, vui lòng chọn khách hàng khác",
   // Báo giá + mẫu báo giá (docs/bao_gia_fe.md §9)

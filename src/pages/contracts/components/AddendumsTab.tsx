@@ -1,3 +1,4 @@
+import { isPartnerFramework } from '@/constants/contractType'
 import { useState, useEffect, useRef } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -19,6 +20,7 @@ import { DocumentExtractButton } from '@/components/shared/DocumentExtractButton
 import { AppTooltip } from '@/components/shared/AppTooltip'
 import { getAddendums, createAddendum, updateAddendum, deleteAddendum } from '@/api/contracts.api'
 import { uploadDocument } from '@/api/documents.api'
+import { START_DATE_MAX, START_DATE_MIN } from '@/constants/inputLimits'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
 import { useContractScope } from '@/hooks/useDataScope'
@@ -32,6 +34,7 @@ import {
   buildLineItemsPayload,
   draftsFromExtract,
   validateLineDrafts,
+  validateLineLimits,
   type LineErrors,
   type LineItemDraft,
 } from '@/utils/draftLineItems'
@@ -112,6 +115,7 @@ function AddendumDialog({
   open,
   onOpenChange,
   contractId,
+  partnerFramework,
   contractStartDate,
   editItem,
   onCreated,
@@ -119,6 +123,7 @@ function AddendumDialog({
   open: boolean
   onOpenChange: (v: boolean) => void
   contractId: string
+  partnerFramework: boolean
   /** Ngày bắt đầu HĐ — mốc sớm nhất của ngày bắt đầu phụ lục */
   contractStartDate?: string
   editItem?: Addendum
@@ -217,7 +222,7 @@ function AddendumDialog({
         ...body,
         startDate: body.startDate!, // đã chặn trống ở onSubmit
         documentId,
-        ...(lineItems.length > 0 ? { lineItems: buildLineItemsPayload(lineItems) } : {}),
+        ...(lineItems.length > 0 ? { lineItems: buildLineItemsPayload(lineItems, partnerFramework) } : {}),
       })
     },
     onSuccess: (res) => {
@@ -313,6 +318,12 @@ function AddendumDialog({
               toast.error(lineError)
               return
             }
+            const limitErrors = validateLineLimits(lineItems)
+            if (limitErrors) {
+              setLineErrors(limitErrors)
+              toast.error('Vui lòng kiểm tra các ô báo đỏ')
+              return
+            }
           }
           mutation.mutate(d)
         })}
@@ -341,7 +352,7 @@ function AddendumDialog({
             control={control}
             name="startDate"
             render={({ field }) => (
-              <DatePicker value={field.value} onChange={field.onChange} placeholder="Chọn ngày" minDate={minStartDate} />
+              <DatePicker value={field.value} onChange={field.onChange} placeholder="Chọn ngày" minDate={minStartDate ?? START_DATE_MIN} maxDate={START_DATE_MAX} />
             )}
           />
           {errors.startDate && <p className="text-xs text-error">{errors.startDate.message}</p>}
@@ -355,12 +366,13 @@ function AddendumDialog({
 
         {isEdit ? (
           <p className="rounded-md bg-bg-page px-3 py-2 text-xs text-text-secondary">
-            Tiền phụ lục được tự tính từ các dòng dịch vụ của phụ lục (cùng VAT công ty).
+            Tiền phụ lục được tự tính từ các dòng dịch vụ của phụ lục, theo thuế suất lúc tạo phụ lục.
             Thêm, sửa, xóa dịch vụ và gán xe ở mục Dịch vụ & xe trong chi tiết phụ lục.
           </p>
         ) : (
           <>
             <DraftLineItems
+              partnerFramework={partnerFramework}
               lineItems={lineItems}
               setLineItems={setLineItems}
               lineErrors={lineErrors}
@@ -370,7 +382,7 @@ function AddendumDialog({
               emptyHint="Chưa có dịch vụ nào — có thể bỏ trống và thêm sau khi lưu phụ lục"
             />
             <p className="rounded-md bg-bg-page px-3 py-2 text-xs text-text-secondary">
-              Tiền phụ lục do hệ thống tự tính từ các dòng dịch vụ (cùng VAT công ty). Phụ lục, dịch vụ và xe được lưu cùng lúc:
+              Tiền phụ lục do hệ thống tự tính từ các dòng dịch vụ, theo thuế suất hiện tại của công ty. Phụ lục, dịch vụ và xe được lưu cùng lúc:
               một dòng lỗi thì không tạo gì.
             </p>
           </>
@@ -563,6 +575,7 @@ export function AddendumsTab({ contractId, contract, canEdit, onGoToIncidents }:
         open={dialogOpen}
         onOpenChange={(v) => { setDialogOpen(v); if (!v) setEditingItem(undefined) }}
         contractId={contractId}
+        partnerFramework={isPartnerFramework(contract)}
         contractStartDate={contract.startDate}
         editItem={editingItem}
         onCreated={setSelectedId}

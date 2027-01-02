@@ -1,16 +1,21 @@
-import type { VehicleStatus } from '@/types/vehicle.types'
+import type { VehicleCurrentContract, VehicleStatus } from '@/types/vehicle.types'
 import type { RecordSyncResult, SyncLine, SyncTotals, VehicleFill } from '@/types/sync.types'
 
 export type ContractStatus = 'not_started' | 'active' | 'completed' | 'cancelled'
+/** rental = hợp đồng thuê; framework = hợp đồng nguyên tắc (ký với khách cuối hoặc đối tác). Không đổi được sau khi tạo */
+export type ContractType = 'rental' | 'framework'
 // breakdown: chỉ còn ở dữ liệu cũ (BE sẽ đổi sang repair_onsite bằng SQL) → giữ để hiển thị, không tạo mới được
 export type IncidentType = 'breakdown' | 'replacement' | 'repair_onsite'
 export type CreatableIncidentType = Exclude<IncidentType, 'breakdown'>
 export type ChargedTo = 'customer' | 'company'
 
 export interface CreateContractInput {
+  /** Không gửi = rental */
+  contractType?: ContractType
   customerId: string
   startDate: string
-  siteAddress: string
+  /** Bắt buộc với HĐ thuê, tùy chọn với HĐ nguyên tắc */
+  siteAddress?: string
   contractNumber?: string
   /** ≥ 0, không gửi = 0. Chỉ để hiển thị, không ảnh hưởng công nợ */
   depositAmount?: number
@@ -29,9 +34,15 @@ export interface CreateContractLineItemInput {
   vehicles?: CreateContractVehicleInput[]
 }
 
-// Không có deployDate: BE tự ghi khi xe chuyển sang renting (gửi có giá trị → 400)
-export interface CreateContractVehicleInput {
-  vehicleId: string
+/**
+ * Gửi đúng 1 trong 2 id. `deployDate` chỉ cho xe đối tác (không quá hôm nay): xe công ty thì BE tự ghi khi xe chuyển
+ * sang renting, gửi có giá trị → 400. HĐ nguyên tắc với đối tác: không nhận xe đối tác, không nhận workDays khác 0
+ */
+export type VehicleChoice =
+  | { vehicleId: string; partnerVehicleId?: undefined; deployDate?: undefined }
+  | { partnerVehicleId: string; vehicleId?: undefined; deployDate?: string }
+
+export type CreateContractVehicleInput = VehicleChoice & {
   workDays?: number
   note?: string
 }
@@ -39,6 +50,7 @@ export interface CreateContractVehicleInput {
 export interface UpdateContractInput {
   contractNumber?: string
   startDate?: string
+  /** "" = xóa, chỉ HĐ nguyên tắc */
   siteAddress?: string
   /** Không gửi = không đổi */
   depositAmount?: number
@@ -75,25 +87,25 @@ export interface UpdateLineItemInput {
   note?: string
 }
 
-// Không có deployDate: BE tự ghi khi xe chuyển sang renting (gửi có giá trị → 400)
-export interface AddContractVehicleInput {
+export type AddContractVehicleInput = VehicleChoice & {
   lineItemId: string
-  vehicleId: string
   workDays?: number
   note?: string
   replacesContractVehicleId?: string
 }
 
-// BE không nhận returnDate ở đây — ngày trả chỉ ghi qua PATCH /vehicles/{id}/status
 export interface UpdateContractVehicleInput {
-  /** Chỉ sửa được khi HĐ active và xe đã xuất bãi / đang renting (ngược lại 400 VEHICLE_NOT_DEPLOYED) */
+  /** Xe công ty: chỉ sửa được khi xe đã xuất bãi / đang renting (ngược lại 400 VEHICLE_NOT_DEPLOYED). Xe đối tác: nhập tay */
   deployDate?: string
+  /** CHỈ xe đối tác. Ngày trả của xe công ty ghi qua PATCH /vehicles/{id}/status, gửi khác giá trị cũ → 400 */
+  returnDate?: string
   /** Số ngày làm của riêng xe này, 0–3650 (0 = chưa nhập). HĐ đã đóng → 400 CONTRACT_NOT_ACTIVE */
   workDays?: number
   /** Không gửi = không đổi; chuỗi rỗng = xóa. */
   note?: string
-  /** Chỉ dùng để đổi xe còn ở bãi. */
+  /** Đổi xe khi chưa giao và chưa có sự cố. Gửi 1 trong 2, đổi qua lại giữa xe công ty và xe đối tác được */
   vehicleId?: string
+  partnerVehicleId?: string
 }
 
 // Tiền phụ lục BE tự tính từ các dòng của phụ lục → body không có tiền / ngày kết thúc mới.
@@ -139,6 +151,29 @@ export interface CreateInvoiceInput {
   documentId?: string
 }
 
+export interface CreatePaymentRequestInput {
+  requestNumber?: string
+  /** yyyy-MM-dd */
+  requestDate: string
+  content?: string
+  subtotal: number
+  taxAmount: number
+  /** > 0; |subtotal + taxAmount − totalAmount| > 1.000đ → 400 AMOUNT_MISMATCH */
+  totalAmount: number
+  note?: string
+  documentId?: string
+}
+
+export interface CreatePartnerInvoiceInput extends CreateInvoiceInput {
+  /** HĐ thuê của khách mà chi phí này phục vụ (lấy từ GET /contracts?contract_type=rental) */
+  customerContractId?: string
+}
+
+export interface UpdatePartnerInvoiceInput extends Partial<CreatePartnerInvoiceInput> {
+  /** true = bỏ gắn HĐ khách (null nghĩa là giữ nguyên). Không gửi cùng customerContractId */
+  unlinkCustomerContract?: boolean
+}
+
 export interface CreateIncidentInput {
   contractVehicleId: string
   incidentDate: string
@@ -167,6 +202,7 @@ export interface ContractCustomerBusiness {
   id: string
   customerType: 'business'
   isActive?: boolean
+  isPartner?: boolean
   internationalName?: string
   shortName?: string
   taxCode?: string
@@ -181,6 +217,7 @@ export interface ContractCustomerIndividual {
   id: string
   customerType: 'individual'
   isActive?: boolean
+  isPartner?: boolean
   fullName?: string
   dateOfBirth?: string
   gender?: string
@@ -201,11 +238,13 @@ export interface ContractCustomerBrief {
   id: string
   customerType: 'business' | 'individual'
   displayName: string
+  isPartner?: boolean
 }
 
 export interface ContractListItem {
   id: string
   contractNumber?: string
+  contractType: ContractType
   status: ContractStatus
   customer: ContractCustomerBrief
   startDate: string
@@ -247,7 +286,7 @@ export interface ContractSummary {
   contractId: string
   startDate: string
   /** Cả 4 số tiền là `null` khi bị ẩn theo vai trò (contracts.summary) — đừng hiện 0 ₫ */
-  /** Chưa có BBNT: tổng HĐ gốc + tổng các phụ lục */
+  /** Chưa có BBNT: tổng HĐ gốc + tổng các phụ lục. HĐ nguyên tắc: không có amountPayable / amountRemaining */
   amountPayable?: number | null
   /** Tổng totalAmount của hóa đơn */
   amountPaid?: number | null
@@ -256,6 +295,14 @@ export interface ContractSummary {
   acceptanceRecordCount: number
   addendumCount: number
   invoiceCount: number
+  paymentRequestCount: number
+  /** Mình đã xuất hóa đơn, trước thuế. `null` khi bị ẩn (contracts.summary) */
+  invoicedSubtotal?: number | null
+  /** Đối tác đã xuất cho mình: HĐ thuê = hóa đơn gắn với HĐ này, HĐ nguyên tắc = mọi hóa đơn của đối tác.
+   *  `null` khi bị ẩn (contract_partner_invoices.totals) */
+  partnerInvoicedSubtotal?: number | null
+  partnerInvoicedAmount?: number | null
+  partnerInvoiceCount: number
 }
 
 // name/unit/allowVehicle đều LIVE theo danh mục hiện tại (đổi tên dịch vụ → mọi HĐ hiển thị tên mới).
@@ -285,13 +332,23 @@ export interface LineItem {
   note?: string
 }
 
+/** Xe trong HĐ / sự cố. Có `partnerId` = xe đối tác: `id` là id xe đối tác (KHÔNG mở /vehicles/{id}) và không có `status` */
+export interface ContractVehicleBrief {
+  id: string
+  model: string
+  serialNumber: string
+  status?: VehicleStatus
+  partnerId?: string
+  partnerName?: string
+}
+
 // Xe thuộc hợp đồng qua dòng dịch vụ (contract_vehicles.line_item_id).
 // id là contractVehicleId — KHÁC vehicle.id. Mỗi dòng có tối đa `quantity` lần giao chưa trả.
 // Ngày null bị BE bỏ key → optional, KHÔNG so sánh `=== null`
 export interface ContractVehicle {
   id: string
   lineItemId: string
-  vehicle: { id: string; model: string; serialNumber: string; status: VehicleStatus }
+  vehicle: ContractVehicleBrief
   deployDate?: string
   returnDate?: string
   /** Số ngày xe này làm, không cộng dồn với xe trước — BE cộng theo chuỗi thay xe để ra endDate */
@@ -358,11 +415,71 @@ export interface Invoice {
   createdBy?: { id: string; fullName: string }
 }
 
+export interface PaymentRequest {
+  id: string
+  requestNumber?: string
+  /** yyyy-MM-dd */
+  requestDate: string
+  content?: string
+  /** `null` khi bị ẩn theo vai trò (contract_payment_requests.totals) */
+  subtotal?: number | null
+  taxAmount?: number | null
+  totalAmount?: number | null
+  note?: string
+  document?: ContractDocument
+  createdAt: string
+  createdBy?: { id: string; fullName: string }
+}
+
+/** Hóa đơn đối tác xuất cho mình. Chỉ sửa / xóa qua HĐ nguyên tắc `contractId`; HĐ thuê chỉ xem */
+export interface PartnerInvoice {
+  id: string
+  contractId: string
+  partnerName: string
+  /** Không có = chưa gắn HĐ khách. Chỉ có `id` = HĐ ngoài phạm vi được xem */
+  customerContract?: { id: string; contractNumber?: string; customerName?: string }
+  invoiceSymbol: string
+  invoiceNumber?: string
+  /** yyyy-MM-dd */
+  invoiceDate: string
+  /** `null` khi bị ẩn theo vai trò (contract_partner_invoices.totals) */
+  subtotal?: number | null
+  taxAmount?: number | null
+  totalAmount?: number | null
+  note?: string
+  document?: ContractDocument
+  createdAt: string
+  createdBy?: { id: string; fullName: string }
+}
+
+/** Xe của công ty đối tác. Thuộc về đối tác, quản lý trong HĐ nguyên tắc; không có trong GET /vehicles */
+export interface PartnerVehicle {
+  id: string
+  partnerId: string
+  partnerName: string
+  serialNumber: string
+  model: string
+  workHeight?: number
+  profileDocument?: ContractDocument
+  /** false mà không có currentContract = đang ở HĐ người xem không được xem */
+  assignable: boolean
+  currentContract?: VehicleCurrentContract
+  createdAt: string
+}
+
+export interface CreatePartnerVehicleInput {
+  serialNumber: string
+  model: string
+  /** Mét, > 0 và ≤ 1000. Đã nhập thì không xóa về trống được */
+  workHeight?: number
+  profileDocumentId?: string
+}
+
 export interface Incident {
   id: string
   contractVehicle: {
     id: string
-    vehicle: { id: string; model: string; serialNumber: string }
+    vehicle: ContractVehicleBrief
   }
   incidentDate: string
   incidentType: IncidentType
@@ -373,7 +490,7 @@ export interface Incident {
   chargedTo?: ChargedTo
   replacementContractVehicle?: {
     id: string
-    vehicle: { id: string; model: string; serialNumber: string }
+    vehicle: ContractVehicleBrief
   }
   resolvedAt?: string
   createdAt: string
@@ -385,6 +502,8 @@ export type ExtractDocumentType =
   | 'addendum'
   | 'acceptance'
   | 'invoice'
+  | 'payment_request'
+  | 'partner_invoice'
   | 'insurance'
   | 'inspection'
   | 'vehicle'
@@ -498,6 +617,17 @@ export interface InvoiceAutofillFields {
   invoiceSymbol?: string
   invoiceNumber?: string
   invoiceDate?: string
+  subtotal?: number
+  taxAmount?: number
+  totalAmount?: number
+  note?: string
+}
+
+export interface PaymentRequestAutofillFields {
+  documentId: string
+  requestNumber?: string
+  requestDate?: string
+  content?: string
   subtotal?: number
   taxAmount?: number
   totalAmount?: number

@@ -9,6 +9,16 @@ export const formatCurrency = (value: number): string => {
 // Như formatCurrency nhưng thiếu số (BE bỏ key khi field bị ẩn theo vai trò / chưa có) → "—", không hiện "0 ₫"
 export const formatMoney = (value?: number | null): string => (value == null ? "—" : formatCurrency(value));
 
+// Tiền rút gọn cho biểu đồ (không kèm ₫): 1250000000 → "1,25 tỷ", 45000000 → "45 tr"
+export const formatCompactMoney = (value: number): string => {
+  const short = (n: number, digits = 1) =>
+    new Intl.NumberFormat("vi-VN", { maximumFractionDigits: digits }).format(n);
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000_000) return `${short(value / 1_000_000_000, 2)} tỷ`;
+  if (abs >= 1_000_000) return `${short(value / 1_000_000)} tr`;
+  return short(value);
+};
+
 // Số nguyên có dấu chấm hàng nghìn: 6200 → "6.200" (token, số lượt…)
 export const formatNumber = (value: number): string =>
   new Intl.NumberFormat("vi-VN").format(value);

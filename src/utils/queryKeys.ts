@@ -14,6 +14,14 @@ export const QUERY_KEYS = {
     all: ["contracts"] as const,
     detail: (id: string) => ["contracts", id] as const,
     history: (id: string, page?: number) => ["contracts", id, "history", ...(page ? [page] : [])] as const,
+    // Xe đối tác nằm dưới "contracts": mọi thao tác gán / gỡ / nhập ngày trả đều invalidate contracts.all và làm
+    // đổi xe nào đang rảnh
+    partnerVehiclesAll: ["contracts", "partner-vehicles"] as const,
+    partnerVehicles: (params: object) => ["contracts", "partner-vehicles", params] as const,
+    /** HĐ nguyên tắc đang mở của 1 đối tác — cảnh báo trùng khi tạo HĐ */
+    openFramework: (customerId: string) => ["contracts", "open-framework", customerId] as const,
+    /** Danh sách HĐ cho ô chọn (HĐ khách, HĐ nguyên tắc) */
+    picker: (params: object) => ["contracts", "picker", params] as const,
   },
   customers: {
     all: ["customers"] as const,

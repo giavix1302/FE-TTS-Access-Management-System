@@ -26,6 +26,7 @@ import {
   MobileSheetBody,
   MobileSheetFooter,
 } from "@/components/shared/MobileSheet";
+import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
 import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import { CustomerPicker, type CustomerOption } from "@/pages/contracts/components/CustomerPicker";
@@ -40,6 +41,7 @@ import {
   buildQuotationLinesPayload,
   draftsFromQuotationLines,
   validateLineDrafts,
+  validateLineLimits,
   type LineErrors,
   type LineItemDraft,
 } from "@/utils/draftLineItems";
@@ -86,6 +88,7 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
   );
   const [lineErrors, setLineErrors] = useState<LineErrors>({});
   const [showCreateCustomer, setShowCreateCustomer] = useState(false);
+  const [pendingUpdate, setPendingUpdate] = useState<Parameters<typeof updateQuotation>[1] | null>(null);
 
   const { data: templatesRes, isLoading: templatesLoading } = useQuery({
     queryKey: QUERY_KEYS.quotationTemplates.list(),
@@ -215,12 +218,20 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
       toast.error(lineError);
       return;
     }
+    const limitErrors = validateLineLimits(lineItems);
+    if (limitErrors) {
+      setLineErrors(limitErrors);
+      toast.error("Vui lòng kiểm tra các ô báo đỏ");
+      return;
+    }
     const body = {
       customerId: values.customerId,
       siteAddress: values.siteAddress.trim(),
       lineItems: buildQuotationLinesPayload(lineItems),
     };
-    if (isEdit) updateMutation.mutate(body);
+    // Đổi khách thì BE hủy link đang chia sẻ → hỏi trước
+    if (isEdit && quotation.shareLink && body.customerId !== quotation.customer.id) setPendingUpdate(body);
+    else if (isEdit) updateMutation.mutate(body);
     else createMutation.mutate({ ...body, templateId: templateId! });
   };
 
@@ -385,6 +396,17 @@ export function QuotationFormDialog({ open, onOpenChange, quotation }: Quotation
           </MobileSheetFooter>
         </form>
 
+        <ConfirmModal
+          open={!!pendingUpdate}
+          onOpenChange={(v) => !v && setPendingUpdate(null)}
+          title="Đổi khách hàng của báo giá?"
+          description="Đổi khách hàng sẽ hủy link đã chia sẻ, khách cũ không mở được link nữa. Muốn chia sẻ tiếp thì tạo link mới sau khi lưu."
+          confirmLabel="Đổi và lưu"
+          onConfirm={() => {
+            if (pendingUpdate) updateMutation.mutate(pendingUpdate);
+            setPendingUpdate(null);
+          }}
+        />
         {showCreateCustomer && (
           <CreateCustomerModal
             onClose={() => setShowCreateCustomer(false)}

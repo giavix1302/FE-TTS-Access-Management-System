@@ -30,7 +30,9 @@ import { RecordCreatedBy, RecordDetailBody, RecordDetailHeader, RecordDetailRow,
 import { DatePicker } from '@/components/shared/DatePicker'
 import { getIncidents, createIncident, updateIncident } from '@/api/contracts.api'
 import { QUERY_KEYS } from '@/utils/queryKeys'
+import { vehicleLabel } from '@/utils/partnerVehicle'
 import { formatCurrency, formatDate, toDateOnly } from '@/utils/format'
+import { DOWNTIME_DAYS_MAX } from '@/constants/inputLimits'
 import { getServiceErrorMessage } from '@/constants/serviceErrors'
 import { getContractLockedReason } from '@/constants/contractStatus'
 import { usePermission } from '@/hooks/usePermission'
@@ -75,7 +77,7 @@ const incidentCreateSchema = z.object({
   incidentDate: z.string({ error: 'Bắt buộc chọn ngày sự cố' }).min(1, 'Bắt buộc chọn ngày sự cố'),
   incidentType: z.enum(['replacement', 'repair_onsite'], { error: 'Bắt buộc chọn loại sự cố' }),
   description: z.string({ error: 'Bắt buộc nhập mô tả' }).trim().min(1, 'Bắt buộc nhập mô tả').max(1000),
-  downtimeDays: z.number().nullable().optional(),
+  downtimeDays: z.number().max(DOWNTIME_DAYS_MAX, `Tối đa ${DOWNTIME_DAYS_MAX} ngày`).nullable().optional(),
   costAmount: z.number().nullable().optional(),
   chargedTo: z.enum(['customer', 'company']).nullable().optional(),
   resolvedAt: z.string().nullable().optional(),
@@ -83,7 +85,7 @@ const incidentCreateSchema = z.object({
 
 const incidentEditSchema = z.object({
   description: z.string({ error: 'Bắt buộc nhập mô tả' }).trim().min(1, 'Bắt buộc nhập mô tả').max(1000),
-  downtimeDays: z.number().nullable().optional(),
+  downtimeDays: z.number().max(DOWNTIME_DAYS_MAX, `Tối đa ${DOWNTIME_DAYS_MAX} ngày`).nullable().optional(),
   costAmount: z.number().nullable().optional(),
   chargedTo: z.enum(['customer', 'company']).nullable().optional(),
   resolvedAt: z.string().nullable(),
@@ -175,12 +177,12 @@ function IncidentDialog({
         return
       }
       const fallback = getServiceErrorMessage(error)
-      if (isEdit) applyApiErrors(error, editForm.setError, ['description'], fallback)
+      if (isEdit) applyApiErrors(error, editForm.setError, ['description', 'downtimeDays', 'costAmount'], fallback)
       else {
         applyApiErrors(
           error,
           createForm.setError,
-          ['contractVehicleId', 'incidentDate', 'incidentType', 'description'],
+          ['contractVehicleId', 'incidentDate', 'incidentType', 'description', 'downtimeDays', 'costAmount'],
           fallback,
         )
       }
@@ -219,7 +221,7 @@ function IncidentDialog({
                 <div>
                   <p className="text-xs text-text-secondary">Xe</p>
                   <p className="font-medium text-text-primary">
-                    {editItem.contractVehicle.vehicle.model} · {editItem.contractVehicle.vehicle.serialNumber}
+                    {vehicleLabel(editItem.contractVehicle.vehicle)}
                   </p>
                 </div>
                 <div>
@@ -277,7 +279,7 @@ function IncidentDialog({
                 <div className="space-y-1">
                   <Label>Xe thay thế (BE tự xác định)</Label>
                   <p className="rounded-md bg-gray-50 p-3 text-sm font-medium text-text-primary">
-                    {editItem.replacementContractVehicle.vehicle.model} · {editItem.replacementContractVehicle.vehicle.serialNumber}
+                    {vehicleLabel(editItem.replacementContractVehicle.vehicle)}
                   </p>
                 </div>
               )}
@@ -312,7 +314,7 @@ function IncidentDialog({
                       <SelectTrigger className="cursor-pointer"><SelectValue placeholder="Chọn xe" /></SelectTrigger>
                       <SelectContent>
                         {contractVehicles.filter(canReportIncident).map((cv) => (
-                          <SelectItem key={cv.id} value={cv.id}>{cv.vehicle.model} · {cv.vehicle.serialNumber}</SelectItem>
+                          <SelectItem key={cv.id} value={cv.id}>{vehicleLabel(cv.vehicle)}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -419,9 +421,6 @@ function IncidentDialog({
 // ─── IncidentsTab ─────────────────────────────────────────────────────────────
 const BADGE = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium'
 
-const vehicleLabel = (vehicle: { model: string; serialNumber: string }) =>
-  `${vehicle.model} · ${vehicle.serialNumber}`
-
 function IncidentTypeBadge({ type }: { type: IncidentType }) {
   return <span className={`${BADGE} ${INCIDENT_TYPE_CHIP[type]}`}>{INCIDENT_TYPE_LABELS[type]}</span>
 }
@@ -466,7 +465,7 @@ export function IncidentsTab({ contractId, contractStatus, contractVehicles, can
   // Quy ước: thiếu quyền → ẩn nút; có quyền mà HĐ đã đóng (BE chặn sự cố, CONTRACT_NOT_ACTIVE) → nút mờ + lý do
   const lockedReason = getContractLockedReason(contractStatus, scopeReason)
   const addBlockedReason =
-    lockedReason ?? (reportableVehicles.length === 0 ? 'Chỉ ghi sự cố cho xe đã xuất bãi và chưa trả' : undefined)
+    lockedReason ?? (reportableVehicles.length === 0 ? 'Chỉ ghi sự cố cho xe đã giao và chưa trả' : undefined)
 
   const openAdd = () => { setEditingItem(undefined); setDialogOpen(true) }
   const openEdit = (item: Incident) => { setEditingItem(item); setDialogOpen(true) }

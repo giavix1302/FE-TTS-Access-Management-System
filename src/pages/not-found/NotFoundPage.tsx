@@ -19,7 +19,7 @@ export default function NotFoundPage() {
       </div>
 
       <Button asChild className="cursor-pointer mt-2">
-        <Link to="/">Về trang chủ</Link>
+        <Link to="/dashboard">Về trang chủ</Link>
       </Button>
     </div>
   );

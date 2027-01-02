@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, Navigate } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import ProtectedRoute from "@/router/ProtectedRoute";
 import { RemountOnId } from "@/router/RemountOnId";
@@ -54,7 +54,8 @@ export const router = createBrowserRouter([
       </ProtectedRoute>
     ),
     children: [
-      { index: true, element: <DashboardPage /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: "dashboard", element: <DashboardPage /> },
       { path: "vehicles", element: <VehicleListPage /> },
       { path: "vehicles/qr/:code", element: <VehicleQrPage /> },
       { path: "vehicles/:id", element: <RemountOnId><VehicleDetailPage /></RemountOnId> },

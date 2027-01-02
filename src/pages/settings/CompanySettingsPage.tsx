@@ -29,6 +29,7 @@ import { AppTooltip } from "@/components/shared/AppTooltip";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { FileUpload } from "@/components/shared/FileUpload";
+import { IMAGE_ONLY_FILE_TYPES } from "@/utils/fileValidation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -516,6 +517,7 @@ export default function CompanySettingsPage() {
                   value={logoFile}
                   onChange={setLogoFile}
                   label="Chọn logo (PNG, JPEG)"
+                  acceptedTypes={IMAGE_ONLY_FILE_TYPES}
                 />
               </div>
 

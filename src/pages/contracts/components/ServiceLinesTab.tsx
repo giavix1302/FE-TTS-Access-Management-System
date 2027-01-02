@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CornerDownRight, Info, Pencil, Plus, Trash2, Truck } from "lucide-react";
+import { CalendarCheck, CornerDownRight, Info, Pencil, Plus, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
@@ -27,6 +27,9 @@ import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { LineItemDialog } from "@/pages/contracts/components/LineItemDialog";
 import { AssignVehicleDialog } from "@/pages/contracts/components/AssignVehicleDialog";
+import { PartnerDateDialog } from "@/pages/contracts/components/PartnerDateDialog";
+import { isPartnerFramework } from "@/constants/contractType";
+import { getPartnerDeliveryBadge, isPartnerVehicle, vehicleLabel } from "@/utils/partnerVehicle";
 import { EditDeploymentDialog } from "@/pages/contracts/components/EditDeploymentDialog";
 import type { Addendum, ContractDetail, ContractVehicle, LineItem } from "@/types/contract.types";
 
@@ -49,6 +52,10 @@ interface DeploymentSegmentProps {
   scopeLockedReason?: string;
   /** Có sự cố replacement nhưng chưa có xe thay */
   awaiting: boolean;
+  /** HĐ nguyên tắc với đối tác: không có số ngày làm */
+  hideWorkDays: boolean;
+  /** Xe đối tác chưa trả: mở hộp nhập ngày giao / ngày trả (xe đối tác không có trạng thái để đổi) */
+  onEnterDate: () => void;
   onEdit: () => void;
   onRemove: () => void;
   onReplace?: () => void;
@@ -82,22 +89,31 @@ function DeploymentSegment({
   lockedReason,
   scopeLockedReason,
   awaiting,
+  hideWorkDays,
+  onEnterDate,
   onEdit,
   onRemove,
   onReplace,
 }: DeploymentSegmentProps) {
   const active = !cv.returnDate;
-  const badge = getVehicleStatusBadge(cv.vehicle.status);
+  const isPartner = isPartnerVehicle(cv.vehicle);
+  const badge = isPartner ? getPartnerDeliveryBadge(cv) : getVehicleStatusBadge(cv.vehicle.status ?? "");
+  const deployLabel = isPartner ? "ngày giao" : "ngày xuất bãi";
+  const showEnterDate = isPartner && active && canWrite;
   // Ghi được ngày xuất / số ngày làm khi có quyền và HĐ còn mở (HĐ đóng chỉ sửa ghi chú)
   const canWriteDates = canWrite && !lockedReason;
-  const editLabel = canWriteDates ? "Sửa ngày xuất bãi / số ngày làm / ghi chú" : "Sửa ghi chú";
+  const editLabel = canWriteDates
+    ? `Sửa ${deployLabel}${hideWorkDays ? "" : " / số ngày làm"} / ghi chú`
+    : "Sửa ghi chú";
   // Gỡ chỉ được khi HĐ còn mở, xe chưa trả và chưa xuất bãi (chưa có sự cố — BE kiểm tra)
   const removeBlockedReason =
     lockedReason ??
     (!active
       ? "Xe đã trả, không gỡ được"
       : cv.deployDate
-        ? "Xe đã xuất bãi, không thể gỡ. Muốn kết thúc hãy đổi trạng thái xe về Trong bãi"
+        ? isPartner
+          ? "Xe đã giao, không thể gỡ. Muốn kết thúc hãy nhập ngày trả"
+          : "Xe đã xuất bãi, không thể gỡ. Muốn kết thúc hãy đổi trạng thái xe về Trong bãi"
         : undefined);
 
   return (
@@ -125,12 +141,19 @@ function DeploymentSegment({
                   Serial là tag vuông viền mảnh (khác badge trạng thái bo tròn) → tách rõ 2 loại thông tin */}
               <div className="flex min-w-0 items-center gap-2.5">
                 <AppTooltip content={cv.vehicle.model} onlyWhenTruncated>
-                  <Link
-                    to={`/vehicles/${cv.vehicle.id}`}
-                    className="block min-w-0 max-w-[15rem] truncate text-[length:var(--fs-base)] font-semibold leading-5 text-text-primary hover:text-primary hover:underline"
-                  >
-                    {cv.vehicle.model}
-                  </Link>
+                  {/* Xe đối tác: id không phải id của /vehicles → không có trang để mở */}
+                  {isPartner ? (
+                    <span className="block min-w-0 max-w-[15rem] truncate text-[length:var(--fs-base)] font-semibold leading-5 text-text-primary">
+                      {cv.vehicle.model}
+                    </span>
+                  ) : (
+                    <Link
+                      to={`/vehicles/${cv.vehicle.id}`}
+                      className="block min-w-0 max-w-[15rem] truncate text-[length:var(--fs-base)] font-semibold leading-5 text-text-primary hover:text-primary hover:underline"
+                    >
+                      {cv.vehicle.model}
+                    </Link>
+                  )}
                 </AppTooltip>
                 <span className="inline-flex h-5 shrink-0 items-center justify-center rounded border border-border bg-bg-card px-1.5 font-mono text-[length:var(--fs-xs)] leading-none text-text-secondary">
                   {cv.vehicle.serialNumber}
@@ -144,6 +167,11 @@ function DeploymentSegment({
                   )}
                 >
                   {badge.label}
+                </span>
+              )}
+              {isPartner && (
+                <span className="inline-flex min-h-5 items-center rounded-full bg-warning-light px-2 py-0.5 text-[length:var(--fs-xs)] font-medium text-warning">
+                  Xe đối tác: {cv.vehicle.partnerName}
                 </span>
               )}
               {isReplacement && <span className="text-[length:var(--fs-xs)] text-warning">Xe thay thế</span>}
@@ -188,11 +216,11 @@ function DeploymentSegment({
               replaced && "opacity-60",
             )}
           >
-            <InlineStat label="Ngày xuất bãi:">
+            <InlineStat label={isPartner ? "Ngày giao:" : "Ngày xuất bãi:"}>
               {cv.deployDate ? (
                 formatDate(toDateOnly(cv.deployDate))
               ) : (
-                <span className="font-normal text-text-secondary">Chưa xuất</span>
+                <span className="font-normal text-text-secondary">{isPartner ? "Chưa giao" : "Chưa xuất"}</span>
               )}
             </InlineStat>
             <Divider />
@@ -203,9 +231,9 @@ function DeploymentSegment({
                 <span className="font-normal text-warning">Chưa trả</span>
               )}
             </InlineStat>
-            <Divider />
+            {!hideWorkDays && <Divider />}
             {/* Gán xe mới luôn có workDays = 0 → nhắc nhập (endDate HĐ cộng workDays theo chuỗi thay xe) */}
-            {cv.workDays > 0 ? (
+            {hideWorkDays ? null : cv.workDays > 0 ? (
               <InlineStat label="Số ngày làm:">{cv.workDays} ngày</InlineStat>
             ) : canWriteDates ? (
               <button
@@ -223,8 +251,8 @@ function DeploymentSegment({
       </div>
 
       {/* Phần dưới tách riêng (ghi chú + gán xe thay thế) để icon chỉ căn giữa 2 hàng phía trên */}
-      {(cv.note || onReplace) && (
-        <div className="flex items-center gap-3 border-t border-border/70 px-3 py-2">
+      {(cv.note || onReplace || showEnterDate) && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border/70 px-3 py-2">
           <div className="min-w-0 flex-1">
             {cv.note && (
               <AppTooltip content={cv.note} onlyWhenTruncated>
@@ -234,6 +262,20 @@ function DeploymentSegment({
               </AppTooltip>
             )}
           </div>
+          {showEnterDate && (
+            <AppTooltip content={lockedReason}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!lockedReason}
+                onClick={onEnterDate}
+                className="shrink-0 cursor-pointer bg-bg-card"
+              >
+                <CalendarCheck size={14} />
+                {cv.deployDate ? "Nhập ngày trả" : "Nhập ngày giao"}
+              </Button>
+            </AppTooltip>
+          )}
           {onReplace && (
             <AppTooltip content={lockedReason}>
               <Button
@@ -290,7 +332,7 @@ interface LineBlockProps {
   canEdit: boolean;
   /** contracts.update — hiện nút sửa / xóa dòng (HĐ đóng → mờ, không ẩn) */
   canWriteLines: boolean;
-  /** contracts.update + vehicles.view — hiện nút gán xe */
+  /** contracts.update + xem được ít nhất 1 nguồn xe — hiện nút gán xe */
   canAssign: boolean;
   /** HĐ đã đóng → lý do khóa; còn mở → undefined */
   lockedReason?: string;
@@ -302,6 +344,8 @@ interface LineBlockProps {
   onEditCv: (cv: ContractVehicle) => void;
   onRemoveCv: (cv: ContractVehicle) => void;
   onReplaceCv: (cv: ContractVehicle) => void;
+  onEnterDateCv: (cv: ContractVehicle) => void;
+  hideWorkDays: boolean;
   /** Id các lần giao đã có sự cố replacement */
   replacementIncidentCvIds: Set<string>;
 }
@@ -320,6 +364,8 @@ function LineBlock({
   onEditCv,
   onRemoveCv,
   onReplaceCv,
+  onEnterDateCv,
+  hideWorkDays,
   replacementIncidentCvIds,
 }: LineBlockProps) {
   const { isFieldHidden } = usePermission();
@@ -373,6 +419,8 @@ function LineBlock({
       lockedReason={lockedReason}
       scopeLockedReason={scopeLockedReason}
       awaiting={awaitingIds.has(cv.id)}
+      hideWorkDays={hideWorkDays}
+      onEnterDate={() => onEnterDateCv(cv)}
       onEdit={() => onEditCv(cv)}
       onRemove={() => onRemoveCv(cv)}
       // Xe thay thế nhận lại chỗ của xe bị thay nên không cần dòng còn dư chỗ; xe cũ không cần trả trước
@@ -570,8 +618,9 @@ export function ServiceLinesSection({
   const canWriteLines = canEdit;
   // Thêm dòng cần CẢ contracts.update lẫn service_catalog.view (lấy danh sách để chọn)
   const canAddService = canEdit && hasPermission("service_catalog.view");
-  // Picker xe gọi GET /vehicles → cần vehicles.view
-  const canAssign = canEdit && hasPermission("vehicles.view");
+  const partnerFramework = isPartnerFramework(contract);
+  // Xe công ty cần vehicles.view (GET /vehicles); xe đối tác chỉ cần contracts.view nhưng không gán được vào HĐ nguyên tắc với đối tác
+  const canAssign = canEdit && (hasPermission("vehicles.view") || !partnerFramework);
 
   const [lineDialogOpen, setLineDialogOpen] = useState(false);
   const [editingLine, setEditingLine] = useState<LineItem | undefined>();
@@ -579,6 +628,7 @@ export function ServiceLinesSection({
   const [assigningLine, setAssigningLine] = useState<LineView | undefined>();
   const [replacementTarget, setReplacementTarget] = useState<ContractVehicle | undefined>();
   const [editingCv, setEditingCv] = useState<ContractVehicle | undefined>();
+  const [datingCv, setDatingCv] = useState<ContractVehicle | undefined>();
   const [removingCv, setRemovingCv] = useState<ContractVehicle | undefined>();
 
   const { data: incidentsRes } = useQuery({
@@ -607,7 +657,7 @@ export function ServiceLinesSection({
   // Tiền HĐ gốc theo key contracts.totals, tiền phụ lục theo contract_addendums.totals
   const totalsHidden = isFieldHidden(addendum ? HIDDEN_FIELDS.addendums.totals : HIDDEN_FIELDS.contracts.totals);
 
-  const unreturned = contract.vehicles.filter((v) => !v.returnDate);
+  const unreturned = contract.vehicles.filter((v) => !v.returnDate && !isPartnerVehicle(v.vehicle));
 
   const syncContract = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
 
@@ -678,6 +728,8 @@ export function ServiceLinesSection({
           onAssign={() => setAssigningLine(line)}
           onEditCv={setEditingCv}
           onRemoveCv={setRemovingCv}
+          onEnterDateCv={setDatingCv}
+          hideWorkDays={partnerFramework}
           replacementIncidentCvIds={replacementIncidentCvIds}
           onReplaceCv={(cv) => {
             setReplacementTarget(cv);
@@ -722,7 +774,7 @@ export function ServiceLinesSection({
               {updateScopeReason
                 ? `${updateScopeReason}: không sửa được dòng dịch vụ, xe hay ghi chú của lần giao xe.`
                 : "Hợp đồng không còn hiệu lực: không thêm / sửa / xóa dòng hay gán / gỡ xe được, không đổi được " +
-                  "ngày xuất bãi và số ngày làm. Vẫn sửa được ghi chú của lần giao xe."}
+                  "ngày giao xe và số ngày làm. Vẫn sửa được ghi chú của lần giao xe."}
               {unreturned.length > 0 &&
                 ` Còn ${unreturned.length} xe chưa trả — mở trang xe và đổi trạng thái về Trong bãi để ghi ngày trả.`}
             </p>
@@ -798,6 +850,7 @@ export function ServiceLinesSection({
 
       <AssignVehicleDialog
         contractId={contractId}
+        contract={contract}
         line={assigningLine}
         replaces={replacementTarget}
         onClose={() => {
@@ -806,8 +859,13 @@ export function ServiceLinesSection({
         }}
       />
 
+      {datingCv && (
+        <PartnerDateDialog contractId={contractId} cv={datingCv} onClose={() => setDatingCv(undefined)} />
+      )}
+
       <EditDeploymentDialog
         contractId={contractId}
+        contract={contract}
         editItem={editingCv}
         canSwap={canAssign}
         isContractActive={isActive}
@@ -839,7 +897,7 @@ export function ServiceLinesSection({
         title="Gỡ xe khỏi dòng dịch vụ"
         description={
           removingCv
-            ? `Xác nhận gỡ xe ${removingCv.vehicle.model} · ${removingCv.vehicle.serialNumber} khỏi dòng dịch vụ này?`
+            ? `Xác nhận gỡ xe ${vehicleLabel(removingCv.vehicle)} khỏi dòng dịch vụ này?`
             : undefined
         }
         variant="danger"

@@ -67,6 +67,7 @@ export default function ExpenseDetailPage() {
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: QUERY_KEYS.expenses.detail(expenseId) });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.expenses.lists() });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard.charts });
       toast.success("Đã xóa khoản chi");
       navigate("/expenses");
     },

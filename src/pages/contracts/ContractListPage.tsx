@@ -4,6 +4,8 @@ import { usePermission } from "@/hooks/usePermission";
 import { DataScopeNotice } from "@/components/shared/DataScopeNotice";
 import { useQuery } from "@tanstack/react-query";
 import { CreateContractDialog } from "@/pages/contracts/components/CreateContractDialog";
+import { FrameworkChip } from "@/pages/contracts/components/FrameworkChip";
+import { CONTRACT_TYPE_OPTIONS, isFrameworkContract } from "@/constants/contractType";
 import { ContractExpiredChip } from "@/pages/contracts/components/ContractExpiredChip";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { type ColumnDef, type PaginationState } from "@tanstack/react-table";
@@ -24,7 +26,7 @@ import { Pagination } from "@/components/shared/Pagination";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { FilterToolbar } from "@/components/shared/FilterToolbar";
 import { getContracts } from "@/api/contracts.api";
-import { getCustomers } from "@/api/customers.api";
+import { CustomerFilterPicker, type CustomerFilterValue } from "@/components/shared/CustomerFilterPicker";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { daysUntil, formatMoney, formatDate } from "@/utils/format";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -69,9 +71,10 @@ export default function ContractListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
   // "" = tất cả, "true" = chỉ HĐ hết hạn, "false" = loại HĐ hết hạn (gửi nguyên chuỗi lên BE)
   const [expiredFilter, setExpiredFilter] = useState("");
-  const [customerFilter, setCustomerFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState<CustomerFilterValue | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [pagination, setPagination] = useState<PaginationState>({
@@ -82,20 +85,15 @@ export default function ContractListPage() {
   const debouncedSearch = useDebounce(search, 400);
   const page = pagination.pageIndex + 1;
 
-  const { data: customersRes } = useQuery({
-    queryKey: [...QUERY_KEYS.customers.all, { forContractFilter: true }],
-    queryFn: () => getCustomers({ page: 1, page_size: 100 }),
-    staleTime: 60 * 1000,
-  });
-
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: [
       ...QUERY_KEYS.contracts.all,
       {
         search: debouncedSearch,
         status: statusFilter,
+        contractType: typeFilter,
         isExpired: expiredFilter,
-        customerId: customerFilter,
+        customerId: customerFilter?.id,
         fromDate,
         toDate,
         page,
@@ -106,8 +104,9 @@ export default function ContractListPage() {
       getContracts({
         search: debouncedSearch || undefined,
         status: statusFilter || undefined,
+        contract_type: typeFilter || undefined,
         is_expired: expiredFilter || undefined,
-        customer_id: customerFilter || undefined,
+        customer_id: customerFilter?.id || undefined,
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
         page,
@@ -150,8 +149,9 @@ export default function ContractListPage() {
               {row.original.contractNumber || "Chưa có số HĐ"}
             </p>
           </AppTooltip>
-          <p className="text-[length:var(--fs-sm)] text-text-secondary mt-0.5">
+          <p className="mt-0.5 flex items-center gap-2 text-[length:var(--fs-sm)] text-text-secondary">
             {formatDate(row.original.createdAt)}
+            <FrameworkChip contractType={row.original.contractType} className="px-2 text-[10px]" />
           </p>
         </div>
       ),
@@ -191,7 +191,12 @@ export default function ContractListPage() {
             }`}
           >
             <CalendarIcon size={10} />
-            <DateRange from={c.startDate} to={c.endDate} iconSize={12} />
+            {/* HĐ nguyên tắc không có ngày kết thúc */}
+            {isFrameworkContract(c) ? (
+              <>Từ {formatDate(c.startDate)}</>
+            ) : (
+              <DateRange from={c.startDate} to={c.endDate} iconSize={12} />
+            )}
           </span>
         );
         return (
@@ -277,6 +282,7 @@ export default function ContractListPage() {
         searchPlaceholder="Tìm số HĐ, tên khách hàng, tên viết tắt..."
         activeFilterCount={
           Number(!!statusFilter) +
+          Number(!!typeFilter) +
           Number(!!expiredFilter) +
           Number(!!customerFilter) +
           Number(!!fromDate) +
@@ -284,13 +290,39 @@ export default function ContractListPage() {
         }
         onClearFilters={() => {
           setStatusFilter("");
+          setTypeFilter("");
           setExpiredFilter("");
-          setCustomerFilter("");
+          setCustomerFilter(null);
           setFromDate("");
           setToDate("");
           resetPage();
         }}
       >
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <span className="text-[length:var(--fs-sm)] font-medium text-text-primary">
+            Loại hợp đồng
+          </span>
+          <Select
+            value={typeFilter || "_all"}
+            onValueChange={(v) => {
+              setTypeFilter(v === "_all" ? "" : v);
+              resetPage();
+            }}
+          >
+            <SelectTrigger className="w-full cursor-pointer border-border">
+              <SelectValue placeholder="Tất cả loại" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="_all">Tất cả loại</SelectItem>
+              {CONTRACT_TYPE_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <span className="text-[length:var(--fs-sm)] font-medium text-text-primary">
             Trạng thái
@@ -342,27 +374,13 @@ export default function ContractListPage() {
           <span className="text-[length:var(--fs-sm)] font-medium text-text-primary">
             Khách hàng
           </span>
-          <Select
-            value={customerFilter || "_all"}
-            onValueChange={(value) => {
-              setCustomerFilter(value === "_all" ? "" : value);
+          <CustomerFilterPicker
+            value={customerFilter}
+            onChange={(value) => {
+              setCustomerFilter(value);
               resetPage();
             }}
-          >
-            <SelectTrigger className="w-full cursor-pointer border-border">
-              <SelectValue placeholder="Tất cả khách hàng" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="_all">Tất cả khách hàng</SelectItem>
-              {(customersRes?.data ?? []).map(
-                (customer: { id: string; displayName: string }) => (
-                  <SelectItem key={customer.id} value={String(customer.id)}>
-                    {customer.displayName}
-                  </SelectItem>
-                ),
-              )}
-            </SelectContent>
-          </Select>
+          />
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -504,6 +522,7 @@ export default function ContractListPage() {
                   </div>
                   <Separator />
                   <div className="flex flex-wrap gap-2">
+                    <FrameworkChip contractType={c.contractType} className="px-2 text-[10px]" />
                     <span className="rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5">
                       {CUSTOMER_TYPE_LABELS[c.customer.customerType] ??
                         c.customer.customerType}
@@ -517,7 +536,11 @@ export default function ContractListPage() {
                         }`}
                       >
                         <CalendarIcon size={9} />
-                        <DateRange from={c.startDate} to={c.endDate} iconSize={10} />
+                        {isFrameworkContract(c) ? (
+                          <>Từ {formatDate(c.startDate)}</>
+                        ) : (
+                          <DateRange from={c.startDate} to={c.endDate} iconSize={10} />
+                        )}
                       </span>
                     </AppTooltip>
                     <span className="rounded-full bg-gray-100 text-gray-600 text-[10px] px-2 py-0.5">

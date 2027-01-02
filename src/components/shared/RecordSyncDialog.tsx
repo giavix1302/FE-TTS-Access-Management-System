@@ -397,7 +397,7 @@ function TotalsTable({ result, selected }: { result: RecordSyncResult; selected:
         </table>
       </div>
       <p className="text-xs text-text-secondary">
-        "Sau áp dụng" tính theo các mục đang tick, VAT theo thuế suất của công ty. Hệ thống tự tính lại khi lưu.
+        "Sau áp dụng" tính theo các mục đang tick, VAT theo thuế suất đang áp dụng cho bản ghi này. Hệ thống tự tính lại khi lưu.
         {fileVatDiffers && <> File ghi VAT {fromFile?.vatRate}%.</>}
       </p>
     </div>
@@ -425,7 +425,7 @@ export interface RecordSyncDialogProps {
   /** Chạy ngay khi mở: upload tạm (trả `documentId`), hoặc thay file luôn (lý lịch xe, kèm `fileCommitted`) */
   prepare: (file: File) => Promise<PreparedSyncFile>;
   /** Gọi route `…/sync/extract` */
-  compare: (documentId?: string) => Promise<RecordSyncResult>;
+  compare: (documentId?: string, signal?: AbortSignal) => Promise<RecordSyncResult>;
   /** PUT bản ghi — body gồm field đã tick (+ `documentId` khi file chưa gắn) */
   update: (body: Record<string, string | number>) => Promise<unknown>;
   /** HĐ / phụ lục: áp dụng cả dòng dịch vụ */
@@ -491,17 +491,23 @@ export function RecordSyncDialog({
   // Tăng khi chọn file / đóng dialog → bỏ kết quả upload hoặc so sánh cũ về muộn (tránh gửi nhầm documentId)
   const seqRef = useRef(0);
 
+  // Đóng / đổi file thì hủy lần so sánh đang chạy để BE dừng đọc
+  const abortRef = useRef<AbortController | null>(null);
+
   function handleClose() {
     seqRef.current++;
+    abortRef.current?.abort();
     onClose();
   }
 
   // Nhận id trực tiếp (không đọc state) vì lần tự chạy gọi ngay sau setPrepared. Nút đã disable khi đang chạy
   async function handleCompare(documentId?: string) {
     const seq = seqRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setComparing(true);
     try {
-      const res = await compare(documentId);
+      const res = await compare(documentId, controller.signal);
       if (seq !== seqRef.current) return;
       setResult(res);
       setSelected(defaultSyncSelection(res));
@@ -519,6 +525,7 @@ export function RecordSyncDialog({
     // Đang áp dụng → không cho đổi file (mobile vẫn hiện ô "Thay thế file" ở tab Tài liệu)
     if (!f || apply.isPending) return;
     const seq = ++seqRef.current;
+    abortRef.current?.abort();
     setDocFile(f);
     setPrepared(null);
     setResult(null);

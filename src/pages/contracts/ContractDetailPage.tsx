@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, Building2, ChevronDown, FileText, MapPin, User } from "lucide-react";
@@ -33,6 +33,11 @@ import { ServiceLinesTab } from "@/pages/contracts/components/ServiceLinesTab";
 import { AddendumsTab } from "@/pages/contracts/components/AddendumsTab";
 import { AcceptanceTab } from "@/pages/contracts/components/AcceptanceTab";
 import { InvoicesTab } from "@/pages/contracts/components/InvoicesTab";
+import { PaymentRequestsTab } from "@/pages/contracts/components/PaymentRequestsTab";
+import { PartnerInvoicesTab } from "@/pages/contracts/components/PartnerInvoicesTab";
+import { PartnerVehiclesTab } from "@/pages/contracts/components/PartnerVehiclesTab";
+import { PartnerCostCard } from "@/pages/contracts/components/PartnerCostCard";
+import { FrameworkChip } from "@/pages/contracts/components/FrameworkChip";
 import { IncidentsTab } from "@/pages/contracts/components/IncidentsTab";
 import { DriveLinksTab } from "@/pages/contracts/components/DriveLinksTab";
 import { ContractHistoryTab } from "@/pages/contracts/components/ContractHistoryTab";
@@ -43,7 +48,9 @@ import {
 } from "@/api/contracts.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { getContractStatusBadge, isContractOpen } from "@/constants/contractStatus";
-import { formatMoney, formatDateTime } from "@/utils/format";
+import { isFrameworkContract, isPartnerFramework } from "@/constants/contractType";
+import { formatMoney, formatDate, formatDateTime } from "@/utils/format";
+import { isPartnerVehicle, vehicleLabel } from "@/utils/partnerVehicle";
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { cn } from "@/lib/utils";
 import { getApiErrorStatus, isConcurrentUpdateError } from "@/utils/apiError";
@@ -53,6 +60,24 @@ import type {
   ContractDetail,
   ContractSummary,
 } from "@/types/contract.types";
+
+// HĐ nguyên tắc có 2 chiều hợp tác → chia tab thành 2 nhóm. Tab dùng chung (Tài liệu khác, Lịch sử) có ở cả hai
+type FrameworkGroup = "lend" | "hire";
+const FRAMEWORK_GROUPS: { value: FrameworkGroup; label: string; firstTab: string }[] = [
+  { value: "lend", label: "Cho đối tác thuê xe", firstTab: "contract" },
+  { value: "hire", label: "Thuê xe của đối tác", firstTab: "partner-vehicles" },
+];
+const HIRE_TABS = ["partner-vehicles", "partner-invoices"];
+const SHARED_TABS = ["drive", "history"];
+/** Tab gọi API cần contracts.finance */
+const FINANCE_TABS = ["acceptance", "payment-requests", "invoices", "partner-invoices"];
+
+interface TabItem {
+  value: string;
+  label: string;
+  count?: number;
+  disabledReason?: string;
+}
 
 // ─── StatusChangeDropdown ─────────────────────────────────────────────────────
 // Mục trong menu Đổi trạng thái: không chuyển được → mờ + dòng lý do nhỏ bên dưới (tooltip trên mục menu khó dùng)
@@ -173,7 +198,7 @@ function StatusChangeDropdown({
   const undeployedCount = contract.vehicles.filter((v) => !v.deployDate && !v.returnDate).length;
   const closeWarning =
     undeployedCount > 0
-      ? `Có ${undeployedCount} xe chưa xuất bãi sẽ bị gỡ khỏi hợp đồng khi đóng. Mở lại hợp đồng không khôi phục, phải gán lại xe.`
+      ? `Có ${undeployedCount} xe chưa giao sẽ bị gỡ khỏi hợp đồng khi đóng. Mở lại hợp đồng không khôi phục, phải gán lại xe.`
       : undefined;
 
   // Xe đã xuất mà chưa trả (kể cả xe đã có xe thay) → BE trả 409 VEHICLES_STILL_RENTING nên báo và chặn trước.
@@ -191,15 +216,21 @@ function StatusChangeDropdown({
     <div className="flex gap-2 rounded-md bg-warning-light px-3 py-2.5 text-[length:var(--fs-sm)] text-text-primary">
       <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" />
       <div className="min-w-0">
-        <p className="font-medium">Còn {rentingVehicles.length} xe chưa trả về bãi:</p>
+        <p className="font-medium">Còn {rentingVehicles.length} xe chưa trả:</p>
         <ul className="mt-1 space-y-0.5">
           {rentingVehicles.map((v) => (
             <li key={v.id} className="break-words">
-              {v.vehicle.model} · {v.vehicle.serialNumber}
+              {vehicleLabel(v.vehicle)}
             </li>
           ))}
         </ul>
-        <p className="mt-1">Cần trả hết xe về bãi rồi mới đóng được hợp đồng.</p>
+        <p className="mt-1">
+          Cần trả hết xe rồi mới đóng được hợp đồng.
+          {rentingVehicles.some((v) => !isPartnerVehicle(v.vehicle)) &&
+            " Xe công ty: đổi trạng thái xe về Trong bãi."}
+          {rentingVehicles.some((v) => isPartnerVehicle(v.vehicle)) &&
+            " Xe đối tác: nhập ngày trả ở mục Dịch vụ & xe."}
+        </p>
       </div>
     </div>
   );
@@ -388,7 +419,12 @@ export default function ContractDetailPage() {
   const canViewDrive = hasPermission("drive.view");
   const canViewCustomer = hasPermission("customers.view");
 
-  const [activeTab, setActiveTab] = useState("contract");
+  // Mở từ HĐ khác có thể chỉ định sẵn tab (vd bấm hóa đơn đối tác ở HĐ với khách). RemountOnId mount lại khi đổi HĐ
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<string>(
+    () => (location.state as { tab?: string } | null)?.tab ?? "contract",
+  );
+  const [group, setGroup] = useState<FrameworkGroup>(HIRE_TABS.includes(activeTab) ? "hire" : "lend");
 
   const { data: contractRes, isLoading } = useQuery({
     queryKey: QUERY_KEYS.contracts.detail(contractId),
@@ -445,10 +481,46 @@ export default function ContractDetailPage() {
       : contract.customer.fullName) || "—";
 
   // Đang ở tab tài chính mà cờ vừa chuyển false (refetch sau DATA_SCOPE_EXCEEDED) → về tab Hợp đồng
+  const isFramework = isFrameworkContract(contract);
+  // Chỉ HĐ nguyên tắc với đối tác mới có chiều "Thuê xe của đối tác"; với khách cuối các tab như HĐ thuê
+  const partnerFramework = isPartnerFramework(contract);
   const currentTab =
-    !financeAvailable && (activeTab === "acceptance" || activeTab === "invoices") ? "contract" : activeTab;
+    (!financeAvailable && FINANCE_TABS.includes(activeTab)) || (!partnerFramework && HIRE_TABS.includes(activeTab))
+      ? partnerFramework && group === "hire"
+        ? "partner-vehicles"
+        : "contract"
+      : activeTab;
+  const summaryHidden = isFieldHidden(HIDDEN_FIELDS.contracts.summary);
+
+  const changeGroup = (next: FrameworkGroup) => {
+    setGroup(next);
+    if (!SHARED_TABS.includes(currentTab)) {
+      setActiveTab(FRAMEWORK_GROUPS.find((g) => g.value === next)!.firstTab);
+    }
+  };
+
+  // Thiếu quyền → ẩn tab; có quyền nhưng HĐ ngoài phạm vi contracts.finance → tab mờ + tooltip lý do
+  const financeTab = (value: string, label: string, count?: number): TabItem[] =>
+    canFinance ? [{ value, label, count, disabledReason: financeScopeReason }] : [];
+  const mainTabs: TabItem[] = [
+    { value: "contract", label: "Hợp đồng" },
+    { value: "addendums", label: "Phụ lục", count: summary?.addendumCount },
+    ...financeTab("acceptance", "BBNT", summary?.acceptanceRecordCount),
+    ...financeTab("payment-requests", "Đề nghị thanh toán", summary?.paymentRequestCount),
+    ...financeTab("invoices", "Hóa đơn", summary?.invoiceCount),
+    { value: "incidents", label: "Sự cố" },
+  ];
+  const hireTabs: TabItem[] = [
+    { value: "partner-vehicles", label: "Xe đối tác" },
+    ...financeTab("partner-invoices", "Hóa đơn đối tác", summary?.partnerInvoiceCount),
+  ];
+  const tabs: TabItem[] = [
+    ...(partnerFramework && group === "hire" ? hireTabs : mainTabs),
+    ...(canViewDrive ? [{ value: "drive", label: "Tài liệu khác" }] : []),
+    ...(canViewAudit ? [{ value: "history", label: "Lịch sử" }] : []),
+  ];
   // Tab danh sách / chi tiết: từ xl trang cao vừa màn hình (trừ Topbar + lề), chỉ danh sách cuộn
-  const fillHeight = ["addendums", "acceptance", "invoices", "incidents"].includes(currentTab);
+  const fillHeight = [...FINANCE_TABS, "addendums", "incidents", "partner-vehicles"].includes(currentTab);
 
   return (
     <div className={cn(fillHeight && "xl:h-[calc(100dvh-4rem-2*var(--sp-page))] xl:flex xl:flex-col")}>
@@ -478,6 +550,7 @@ export default function ContractDetailPage() {
                 >
                   {statusLabel}
                 </span>
+                <FrameworkChip contractType={contract.contractType} />
                 <ContractExpiredChip isExpired={contract.isExpired} />
                 {canViewCustomer ? (
                   <button
@@ -506,14 +579,30 @@ export default function ContractDetailPage() {
                 )}
               </div>
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[length:var(--fs-sm)] text-text-secondary">
-                <span>
-                  Thời gian:{" "}
-                  <span className="font-medium text-text-primary">
-                    <DateRange from={contract.startDate} to={contract.endDate} iconSize={14} />
+                {isFramework ? (
+                  <span>
+                    Bắt đầu:{" "}
+                    <span className="font-medium text-text-primary">{formatDate(contract.startDate)}</span>
                   </span>
-                </span>
+                ) : (
+                  <span>
+                    Thời gian:{" "}
+                    <span className="font-medium text-text-primary">
+                      <DateRange from={contract.startDate} to={contract.endDate} iconSize={14} />
+                    </span>
+                  </span>
+                )}
                 {/* Tổng tiền bị ẩn theo vai trò (contracts.totals) → BE trả null, hiện "******" */}
-                {(totalHidden || contract.totalAmount != null) && (
+                {/* HĐ nguyên tắc không tính công nợ → chỉ hiện số đã xuất hóa đơn */}
+                {isFramework && summary && (
+                  <span>
+                    Đã xuất hóa đơn:{" "}
+                    <span className="font-medium text-text-primary">
+                      {summaryHidden ? HIDDEN_VALUE_MASK : formatMoney(summary.amountPaid)}
+                    </span>
+                  </span>
+                )}
+                {!isFramework && (totalHidden || contract.totalAmount != null) && (
                   <span>
                     Giá trị HĐ:{" "}
                     <span className="font-medium text-text-primary">
@@ -554,33 +643,32 @@ export default function ContractDetailPage() {
         onValueChange={setActiveTab}
         className={cn("mt-4", fillHeight && "xl:flex xl:min-h-[30rem] xl:flex-1 xl:flex-col")}
       >
+        {partnerFramework && (
+          <div
+            role="group"
+            aria-label="Chiều hợp tác"
+            className="mb-2 grid w-full shrink-0 grid-cols-2 gap-1 rounded-lg border border-border bg-bg-card p-1 sm:w-fit"
+          >
+            {FRAMEWORK_GROUPS.map((g) => (
+              <button
+                key={g.value}
+                type="button"
+                aria-pressed={group === g.value}
+                onClick={() => group !== g.value && changeGroup(g.value)}
+                className={cn(
+                  "cursor-pointer rounded-md px-4 py-2 text-[length:var(--fs-base)] font-medium transition-colors",
+                  group === g.value
+                    ? "bg-primary text-white"
+                    : "text-text-secondary hover:bg-primary-light hover:text-primary",
+                )}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        )}
         <TabsList className="border-b border-border bg-transparent w-full justify-start rounded-none p-0 h-auto gap-1 overflow-x-auto">
-          {(
-            [
-              { value: "contract", label: "Hợp đồng" },
-              {
-                value: "addendums",
-                label: "Phụ lục",
-                count: summary?.addendumCount,
-              },
-              // Thiếu quyền → ẩn tab; có quyền nhưng HĐ ngoài phạm vi contracts.finance → tab mờ + tooltip lý do
-              ...(canFinance ? [{
-                value: "acceptance",
-                label: "BBNT",
-                count: summary?.acceptanceRecordCount,
-                disabledReason: financeScopeReason,
-              },
-              {
-                value: "invoices",
-                label: "Hóa đơn",
-                count: summary?.invoiceCount,
-                disabledReason: financeScopeReason,
-              }] : []),
-              { value: "incidents", label: "Sự cố" },
-              ...(canViewDrive ? [{ value: "drive", label: "Tài liệu khác" }] : []),
-              ...(canViewAudit ? [{ value: "history", label: "Lịch sử" }] : []),
-            ] as { value: string; label: string; count?: number; disabledReason?: string }[]
-          ).map((tab) => (
+          {tabs.map((tab) => (
             <AppTooltip key={tab.value} content={tab.disabledReason}>
               <TabsTrigger
                 value={tab.value}
@@ -599,12 +687,15 @@ export default function ContractDetailPage() {
         {/* Tab Hợp đồng: thông tin HĐ + dịch vụ & xe chia 50/50 (xl), xếp chồng ở màn nhỏ */}
         <TabsContent value="contract">
           <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-4">
               <ContractTab
                 contract={contract}
                 contractId={contractId}
                 canEdit={canEdit}
               />
+              {!partnerFramework && financeAvailable && summary && summary.partnerInvoiceCount > 0 && (
+                <PartnerCostCard contractId={contractId} summary={summary} />
+              )}
             </div>
             <div className="min-w-0">
               <ServiceLinesTab
@@ -636,6 +727,26 @@ export default function ContractDetailPage() {
             canEdit={canFinance}
           />
         </TabsContent>}
+        {financeAvailable && (
+          <TabsContent value="payment-requests" className="mt-4 xl:min-h-0 xl:flex-1">
+            <PaymentRequestsTab contractId={contractId} canEdit={canFinance} />
+          </TabsContent>
+        )}
+        {partnerFramework && (
+          <TabsContent value="partner-vehicles" className="mt-4 xl:min-h-0 xl:flex-1">
+            <PartnerVehiclesTab
+              contractId={contractId}
+              contractStatus={contract.status}
+              canEdit={canEdit}
+              scopeReason={updateScopeReason}
+            />
+          </TabsContent>
+        )}
+        {partnerFramework && financeAvailable && (
+          <TabsContent value="partner-invoices" className="mt-4 xl:min-h-0 xl:flex-1">
+            <PartnerInvoicesTab contractId={contractId} canEdit={canFinance} />
+          </TabsContent>
+        )}
         <TabsContent value="incidents" className="mt-4 xl:min-h-0 xl:flex-1">
           <IncidentsTab
             contractId={contractId}

@@ -5,6 +5,7 @@ import { getCustomers } from "@/api/customers.api";
 import { HIDDEN_FIELDS, HIDDEN_VALUE_MASK } from "@/constants/hiddenFields";
 import { useDebounce } from "@/hooks/useDebounce";
 import { usePermission } from "@/hooks/usePermission";
+import { PartnerChip } from "@/components/shared/PartnerChip";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ export interface CustomerOption {
   nationalId?: string | null;
   phone?: string;
   isActive?: boolean;
+  isPartner?: boolean;
 }
 
 export function CustomerPicker({
@@ -198,6 +200,7 @@ export function CustomerPicker({
                       </p>
                     )}
                   </div>
+                  <PartnerChip isPartner={c.isPartner} className="px-2 text-[10px]" />
                   {value === c.id && (
                     <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
                   )}

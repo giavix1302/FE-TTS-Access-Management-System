@@ -6,13 +6,6 @@ import { toast } from "sonner";
 import { Download, Loader2, MapPin, Plus, RefreshCw, ShieldOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { DataTable } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
@@ -20,7 +13,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { FilterToolbar } from "@/components/shared/FilterToolbar";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { AppTooltip } from "@/components/shared/AppTooltip";
-import { getCustomers } from "@/api/customers.api";
+import { CustomerFilterPicker, type CustomerFilterValue } from "@/components/shared/CustomerFilterPicker";
 import { getQuotationById, getQuotations } from "@/api/quotations.api";
 import { getCustomerTypeBadge } from "@/constants/customerType";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
@@ -49,7 +42,7 @@ export default function QuotationListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createKey, setCreateKey] = useState(0);
   const [search, setSearch] = useState("");
-  const [customerFilter, setCustomerFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState<CustomerFilterValue | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -58,16 +51,9 @@ export default function QuotationListPage() {
   const debouncedSearch = useDebounce(search, 400);
   const page = pagination.pageIndex + 1;
 
-  const { data: customersRes } = useQuery({
-    queryKey: [...QUERY_KEYS.customers.all, { forContractFilter: true }],
-    queryFn: () => getCustomers({ page: 1, page_size: 100 }),
-    enabled: canView,
-    staleTime: 60 * 1000,
-  });
-
   const params = {
     search: debouncedSearch || undefined,
-    customer_id: customerFilter || undefined,
+    customer_id: customerFilter?.id || undefined,
     from_date: fromDate || undefined,
     to_date: toDate || undefined,
     page,
@@ -248,7 +234,7 @@ export default function QuotationListPage() {
         searchPlaceholder="Tìm số báo giá, tên khách hàng, tên viết tắt..."
         activeFilterCount={Number(!!customerFilter) + Number(!!fromDate) + Number(!!toDate)}
         onClearFilters={() => {
-          setCustomerFilter("");
+          setCustomerFilter(null);
           setFromDate("");
           setToDate("");
           resetPage();
@@ -256,25 +242,13 @@ export default function QuotationListPage() {
       >
         <div className="flex flex-col gap-1.5 sm:col-span-2">
           <span className="text-[length:var(--fs-sm)] font-medium text-text-primary">Khách hàng</span>
-          <Select
-            value={customerFilter || "_all"}
-            onValueChange={(value) => {
-              setCustomerFilter(value === "_all" ? "" : value);
+          <CustomerFilterPicker
+            value={customerFilter}
+            onChange={(value) => {
+              setCustomerFilter(value);
               resetPage();
             }}
-          >
-            <SelectTrigger className="w-full cursor-pointer border-border">
-              <SelectValue placeholder="Tất cả khách hàng" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="_all">Tất cả khách hàng</SelectItem>
-              {(customersRes?.data ?? []).map((customer: { id: string; displayName: string }) => (
-                <SelectItem key={customer.id} value={String(customer.id)}>
-                  {customer.displayName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-[length:var(--fs-sm)] font-medium text-text-primary">Từ ngày</span>

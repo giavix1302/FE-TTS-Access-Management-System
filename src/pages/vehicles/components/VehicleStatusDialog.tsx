@@ -15,6 +15,7 @@ import {
 } from "@/utils/transportPlate";
 import { cn } from "@/lib/utils";
 import { AppTooltip } from "@/components/shared/AppTooltip";
+import { isFrameworkContract } from "@/constants/contractType";
 import { DatePicker } from "@/components/shared/DatePicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -305,13 +306,17 @@ export function VehicleStatusDialog({
                 )}
               </div>
               <p>
-                <span className="text-text-secondary">Khách hàng: </span>
+                <span className="text-text-secondary">
+                  {currentContract.customerIsPartner ? "Cho đối tác thuê: " : "Khách hàng: "}
+                </span>
                 <span className="text-text-primary">{currentContract.customerName || "—"}</span>
               </p>
-              <p>
-                <span className="text-text-secondary">Công trường: </span>
-                <span className="text-text-primary">{currentContract.siteAddress || "—"}</span>
-              </p>
+              {(currentContract.siteAddress || !isFrameworkContract(currentContract)) && (
+                <p>
+                  <span className="text-text-secondary">Công trường: </span>
+                  <span className="text-text-primary">{currentContract.siteAddress || "—"}</span>
+                </p>
+              )}
               {recordsDeployDate && (
                 <p className="font-medium text-text-primary">Xác nhận sẽ ghi ngày xuất bãi cho hợp đồng này.</p>
               )}

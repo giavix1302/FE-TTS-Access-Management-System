@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Building2, Loader2, Search, User } from "lucide-react";
+import { Building2, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createBusinessCustomer, createIndividualCustomer } from "@/api/customers.api";
+import { PartnerSwitchField } from "@/components/shared/PartnerSwitchField";
 import { ShortNameSuggestField } from "@/components/shared/ShortNameSuggestField";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
-import { applyApiErrors, getApiError } from "@/utils/apiError";
-import { lookupTaxPayer } from "@/api/tax-payers.api";
+import { applyApiErrors } from "@/utils/apiError";
+import { TaxCodeLookupInput } from "@/components/shared/TaxCodeLookupInput";
 import { isValidPhone, normalizePhone, PHONE_INPUT_PATTERN, PHONE_VALIDATION_MESSAGE } from "@/utils/phone";
 import type { ExtractedCustomerFields } from "@/types/contract.types";
-import { TAX_PAYER_ACTIVE_STATUS } from "@/types/customer.types";
+import type { TaxPayer } from "@/types/customer.types";
 import { isValidTaxCode, normalizeTaxCode, TAX_CODE_MESSAGE } from "@/utils/taxCode";
 
 // Dialog thêm khách hàng nhanh — dùng chung cho form Tạo hợp đồng và form Soạn báo giá.
@@ -31,6 +32,8 @@ export function CreateCustomerModal({
 }) {
   const queryClient = useQueryClient();
   const [type, setType] = useState<"business" | "individual">(initialValues?.customerType ?? "business");
+
+  const [isPartner, setIsPartner] = useState(false);
 
   // Business fields
   const [internationalName, setInternationalName] = useState(initialValues?.companyName ?? "");
@@ -55,47 +58,16 @@ export function CreateCustomerModal({
   const [permanentAddress, setPermanentAddress] = useState(initialValues?.address ?? "");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [looking, setLooking] = useState(false);
-  const canLookup = isValidTaxCode(taxCode);
 
-  // Tra cứu MST → điền tên công ty + địa chỉ. Chỉ gọi khi bấm nút / Enter, không gọi theo từng ký tự gõ.
-  // Ô MST khóa (readOnly) trong lúc chờ nên kết quả về luôn khớp MST đang hiển thị
-  async function handleLookup() {
-    if (looking) return;
-    if (!canLookup) {
-      setErrors((current) => ({ ...current, taxCode: TAX_CODE_MESSAGE }));
-      return;
+  function applyTaxPayer(t: TaxPayer) {
+    setTaxCode(t.taxId);
+    if (t.name) setInternationalName(t.name);
+    if (t.address) {
+      setTaxAddress(t.address);
+      // Địa chỉ văn phòng có thể khác địa chỉ đăng ký → chỉ điền khi người dùng chưa nhập
+      setOfficeAddress((current) => current || t.address!);
     }
-    setLooking(true);
-    try {
-      const t = await lookupTaxPayer(normalizeTaxCode(taxCode));
-      // Điền nguyên taxId BE trả về — mã chi nhánh đã có sẵn dấu "-"
-      setTaxCode(t.taxId);
-      if (t.name) setInternationalName(t.name);
-      if (t.address) {
-        setTaxAddress(t.address);
-        // Địa chỉ văn phòng có thể khác địa chỉ đăng ký → chỉ điền khi người dùng chưa nhập
-        setOfficeAddress((current) => current || t.address!);
-      }
-      setErrors((current) => ({
-        ...current,
-        taxCode: "",
-        ...(t.name ? { internationalName: "" } : {}),
-      }));
-      if (t.status && t.status !== TAX_PAYER_ACTIVE_STATUS) {
-        toast.warning(`Tình trạng: ${t.status}`);
-      } else {
-        toast.success("Đã điền thông tin từ mã số thuế");
-      }
-    } catch (err) {
-      // Map theo details[].field: lỗi gắn ô MST (400 sai định dạng, 404 không tìm thấy) hiện dưới ô; còn lại (503, 429…) toast
-      const { message, details } = getApiError(err);
-      const onTaxCode = details?.some((d) => d.field.toLowerCase() === "taxcode");
-      if (onTaxCode) setErrors((current) => ({ ...current, taxCode: details!.find((d) => d.field.toLowerCase() === "taxcode")!.message }));
-      else toast.error(message ?? "Không tra cứu được mã số thuế, vui lòng thử lại.");
-    } finally {
-      setLooking(false);
-    }
+    setErrors((current) => ({ ...current, taxCode: "", ...(t.name ? { internationalName: "" } : {}) }));
   }
 
   function handleShortNameChange(value: string) {
@@ -130,6 +102,7 @@ export function CreateCustomerModal({
     mutationFn: () =>
       type === "business"
         ? createBusinessCustomer({
+            isPartner,
             internationalName,
             shortName,
             taxCode: normalizeTaxCode(taxCode),
@@ -141,6 +114,7 @@ export function CreateCustomerModal({
             email: bizEmail || undefined,
           })
         : createIndividualCustomer({
+            isPartner,
             fullName,
             phone: normalizePhone(phone),
             nationalId: cccd,
@@ -267,33 +241,16 @@ export function CreateCustomerModal({
                   <label className="text-xs font-medium text-text-secondary">
                     Mã số thuế <span className="text-error">*</span>
                   </label>
-                  <div className="relative mt-1">
-                    <input
-                      value={taxCode}
-                      onChange={(e) => {
-                        setTaxCode(e.target.value);
-                        if (errors.taxCode) setErrors((current) => ({ ...current, taxCode: "" }));
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleLookup();
-                        }
-                      }}
-                      readOnly={looking}
-                      // Không dùng inputMode="numeric": bàn phím số iOS không có phím "-" của mã chi nhánh
-                      className={cn(fieldClass, "pr-24")}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleLookup}
-                      disabled={!canLookup || looking}
-                      className="absolute right-1 top-1/2 flex h-7 -translate-y-1/2 cursor-pointer items-center gap-1 rounded px-2 text-xs font-medium text-primary transition-colors hover:bg-primary-light disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
-                    >
-                      {looking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-                      Kiểm tra
-                    </button>
-                  </div>
+                  <TaxCodeLookupInput
+                    value={taxCode}
+                    onChange={(value) => {
+                      setTaxCode(value);
+                      if (errors.taxCode) setErrors((current) => ({ ...current, taxCode: "" }));
+                    }}
+                    onFound={applyTaxPayer}
+                    onError={(message) => setErrors((current) => ({ ...current, taxCode: message }))}
+                    className={fieldClass}
+                  />
                   {errors.taxCode && (
                     <p className={errClass}>{errors.taxCode}</p>
                   )}
@@ -481,6 +438,7 @@ export function CreateCustomerModal({
               </div>
             </>
           )}
+          <PartnerSwitchField checked={isPartner} onChange={setIsPartner} />
         </div>
 
         {/* Footer */}

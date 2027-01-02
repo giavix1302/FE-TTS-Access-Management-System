@@ -5,6 +5,7 @@ export const AI_PURPOSE_LABELS: Record<string, string> = {
   contract_customer_match: "Khớp khách hàng",
   addendum_extraction: "Đọc phụ lục",
   invoice_extraction: "Đọc hoá đơn",
+  payment_request_extraction: "Đọc đề nghị thanh toán",
   acceptance_extraction: "Đọc biên bản nghiệm thu",
   insurance_extraction: "Đọc bảo hiểm",
   inspection_extraction: "Đọc kiểm định",

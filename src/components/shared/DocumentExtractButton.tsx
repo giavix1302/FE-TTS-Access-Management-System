@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { extractDocument } from "@/api/documents.api";
 import { getApiError } from "@/utils/apiError";
+import { getExtractErrorMessage } from "@/utils/extractError";
 import { filterExtractWarnings } from "@/utils/extractWarnings";
 import type { ExtractDocumentType, ExtractResponse } from "@/types/contract.types";
 import { usePermission } from "@/hooks/usePermission";
@@ -84,15 +85,6 @@ interface DocumentExtractButtonProps<TFields> {
   seqRef: RefObject<number>;
 }
 
-function extractErrorMessage(error: unknown) {
-  const { code, message } = getApiError(error);
-  if (code === "DOCUMENT_NOT_FOUND") return "Tài liệu không tồn tại";
-  if (code === "AI_INVALID_RESPONSE") return "AI không đọc được, vui lòng nhập tay";
-  if (code === "EXTRACT_DISABLED" || code === "AI_PROVIDER_UNAVAILABLE") return "AI tạm thời không khả dụng";
-  if (code === "EXTRACT_TIMEOUT") return "AI xử lý quá lâu, thử lại";
-  return message ?? "Không thể đọc tài liệu";
-}
-
 export function DocumentExtractButton<TFields>({
   documentId,
   docType,
@@ -122,10 +114,19 @@ export function DocumentExtractButton<TFields>({
     if (!documentId || extracting) return;
     const seq = seqRef.current;
     const call = ++callRef.current;
+    // Form cha đổi file / đóng (seqRef đổi) → hủy request để BE dừng đọc. Không hủy lúc unmount: trên mobile chuyển tab
+    // làm nút này unmount trong khi form vẫn chờ kết quả
+    const controller = new AbortController();
+    const staleCheck = setInterval(() => {
+      if (seq !== seqRef.current) controller.abort();
+    }, 500);
     setExtracting(true);
     onBusyChange?.(true);
     try {
-      const response = await extractDocument<TFields>(documentId, docType, { vehicleId });
+      const response = await extractDocument<TFields>(documentId, docType, {
+        vehicleId,
+        signal: controller.signal,
+      });
       if (seq !== seqRef.current) return;
       onExtract(response.data.fields, response.data);
       setWarnings(response.data.extraction.warnings ?? []);
@@ -133,8 +134,9 @@ export function DocumentExtractButton<TFields>({
     } catch (error) {
       if (seq !== seqRef.current) return;
       if (getApiError(error).code === "EXTRACT_DISABLED") setUnavailable(true);
-      toast.error(extractErrorMessage(error));
+      toast.error(getExtractErrorMessage(error));
     } finally {
+      clearInterval(staleCheck);
       if (call === callRef.current) setExtracting(false);
       if (seq === seqRef.current) onBusyChange?.(false);
     }

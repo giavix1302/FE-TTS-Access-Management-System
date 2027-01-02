@@ -17,9 +17,11 @@ import { FileCard } from "@/components/shared/FileCard";
 import { InfoField, InfoSectionTitle } from "@/components/shared/InfoField";
 import { MobileTwoColDialog } from "@/components/shared/MobileTwoColDialog";
 import { updateContract } from "@/api/contracts.api";
+import { START_DATE_MAX, START_DATE_MIN } from "@/constants/inputLimits";
 import { uploadDocument } from "@/api/documents.api";
 import { DocumentExtractButton } from "@/components/shared/DocumentExtractButton";
 import { ContractSyncDialog } from "@/pages/contracts/components/ContractSyncDialog";
+import { CONTRACT_TYPE_LABELS, isFrameworkContract } from "@/constants/contractType";
 import { getContractLockedReason } from "@/constants/contractStatus";
 import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import { HiddenFieldNote } from "@/components/shared/HiddenFieldNote";
@@ -38,7 +40,7 @@ function CustomerInfo({ customer }: { customer: ContractCustomer }) {
   return (
     <div className="space-y-3">
       <InfoSectionTitle icon={<Icon size={13} className="shrink-0" />}>
-        {isBusiness ? "Khách hàng doanh nghiệp" : "Khách hàng cá nhân"}
+        {customer.isPartner ? "Đối tác" : isBusiness ? "Khách hàng doanh nghiệp" : "Khách hàng cá nhân"}
       </InfoSectionTitle>
       {customer.customerType === "business" ? (
         <div className="grid grid-cols-2 gap-x-8 gap-y-3">
@@ -76,7 +78,8 @@ function CustomerInfo({ customer }: { customer: ContractCustomer }) {
 const contractInfoSchema = z.object({
   contractNumber: z.string({ error: "Bắt buộc nhập số hợp đồng" }).trim().min(1, "Bắt buộc nhập số hợp đồng").max(100, "Tối đa 100 ký tự"),
   startDate: z.string({ error: "Bắt buộc chọn ngày bắt đầu" }).min(1, "Bắt buộc chọn ngày bắt đầu"),
-  siteAddress: z.string({ error: "Bắt buộc nhập địa điểm công trường" }).trim().min(1, "Bắt buộc nhập địa điểm công trường").max(500, "Tối đa 500 ký tự"),
+  // Bắt buộc với HĐ thuê (kiểm ở onSubmit), HĐ nguyên tắc để trống được
+  siteAddress: z.string().trim().max(500, "Tối đa 500 ký tự"),
   depositAmount: z.number().min(0, "Phải >= 0").optional(),
 });
 
@@ -107,6 +110,7 @@ function ContractInfoDialog({
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0);
   const replacing = !!docFile;
+  const isFramework = isFrameworkContract(contract);
   // Tiền cọc lúc mở form (bị ẩn theo vai trò → undefined)
   const [initialDeposit] = useState(() => contract.depositAmount ?? undefined);
 
@@ -124,7 +128,7 @@ function ContractInfoDialog({
       contractNumber: contract.contractNumber,
       // Cắt về yyyy-MM-dd: nếu BE trả dạng DateTime thì DatePicker và phép so "đã đổi" khi lưu vẫn đúng
       startDate: toDateOnly(contract.startDate) ?? "",
-      siteAddress: contract.siteAddress,
+      siteAddress: contract.siteAddress ?? "",
       // Bị che → null: để ô trống (không gửi khi lưu, BE giữ nguyên)
       depositAmount: initialDeposit,
     },
@@ -173,7 +177,7 @@ function ContractInfoDialog({
       await updateContract(contractId, {
         ...(form.contractNumber !== contract.contractNumber ? { contractNumber: form.contractNumber } : {}),
         ...(form.startDate !== toDateOnly(contract.startDate) ? { startDate: form.startDate } : {}),
-        ...(form.siteAddress !== contract.siteAddress ? { siteAddress: form.siteAddress } : {}),
+        ...(form.siteAddress !== (contract.siteAddress ?? "") ? { siteAddress: form.siteAddress } : {}),
         ...(depositAmount !== undefined && depositAmount !== initialDeposit ? { depositAmount } : {}),
         ...(uploadedDoc ? { documentId: uploadedDoc.id } : {}),
       });
@@ -203,7 +207,13 @@ function ContractInfoDialog({
     >
       <form
         id="contract-info-form"
-        onSubmit={handleSubmit((d) => mutation.mutate(d))}
+        onSubmit={handleSubmit((d) => {
+          if (!isFramework && !d.siteAddress) {
+            setError("siteAddress", { message: "Bắt buộc nhập địa điểm công trường" });
+            return;
+          }
+          mutation.mutate(d);
+        })}
         // Desktop bỏ padding trái để thẳng hàng với tiêu đề dialog; mobile giữ px-5
         className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
       >
@@ -252,7 +262,12 @@ function ContractInfoDialog({
               control={control}
               name="startDate"
               render={({ field }) => (
-                <DatePicker value={field.value} onChange={field.onChange} />
+                <DatePicker
+                  value={field.value}
+                  onChange={field.onChange}
+                  minDate={START_DATE_MIN}
+                  maxDate={START_DATE_MAX}
+                />
               )}
             />
             {errors.startDate && (
@@ -276,7 +291,7 @@ function ContractInfoDialog({
         </div>
 
         <div className="space-y-1">
-          <Label>Địa chỉ công trường <span className="text-error">*</span></Label>
+          <Label>{isFramework ? "Địa chỉ" : <>Địa chỉ công trường <span className="text-error">*</span></>}</Label>
           <Textarea rows={2} className="resize-none" {...register("siteAddress")} />
           {errors.siteAddress && (
             <p className="text-xs text-error">{errors.siteAddress.message}</p>
@@ -319,6 +334,7 @@ export function ContractTab({
   contractId,
   canEdit,
 }: ContractTabProps) {
+  const isFramework = isFrameworkContract(contract);
   const [editInfoOpen, setEditInfoOpen] = useState(false);
   // File vừa chọn ở nút Thay thế / Upload file HĐ → mở dialog đồng bộ (so sánh file mới với HĐ). Đồng bộ chỉ có
   // khi đổi file — không có nút so với file đang gắn (form Sửa đã có "Tự điền bằng AI" đọc lại file hiện tại)
@@ -359,21 +375,26 @@ export function ContractTab({
           <InfoSectionTitle className="mb-3">Hợp đồng</InfoSectionTitle>
           <div className="grid grid-cols-2 gap-x-8 gap-y-3">
             <InfoField label="Ngày bắt đầu" value={formatDate(contract.startDate)} />
-            <InfoField
-              label="Ngày kết thúc"
-              value={formatDate(contract.endDate)}
-              hint={
-                contract.endDate
-                  ? "Ngày kết thúc muộn nhất trong các xe, kể cả xe theo phụ lục (xe phụ lục tính từ ngày bắt đầu của phụ lục)"
-                  : "Tự tính khi có xe được nhập số ngày làm (mục Dịch vụ & xe)"
-              }
-            />
+            {/* HĐ nguyên tắc dùng lâu dài, không có ngày kết thúc */}
+            {isFramework ? (
+              <InfoField label="Loại hợp đồng" value={CONTRACT_TYPE_LABELS.framework} />
+            ) : (
+              <InfoField
+                label="Ngày kết thúc"
+                value={formatDate(contract.endDate)}
+                hint={
+                  contract.endDate
+                    ? "Ngày kết thúc muộn nhất trong các xe, kể cả xe theo phụ lục (xe phụ lục tính từ ngày bắt đầu của phụ lục)"
+                    : "Tự tính khi có xe được nhập số ngày làm (mục Dịch vụ & xe)"
+                }
+              />
+            )}
             <InfoField
               label="Tiền cọc"
               value={contract.depositAmount != null ? formatCurrency(contract.depositAmount) : undefined}
               hiddenField={HIDDEN_FIELDS.contracts.depositAmount}
             />
-            <InfoField label="Địa chỉ công trường" value={contract.siteAddress} wide />
+            <InfoField label={isFramework ? "Địa chỉ" : "Địa chỉ công trường"} value={contract.siteAddress} wide />
           </div>
 
           <Separator className="my-4" />

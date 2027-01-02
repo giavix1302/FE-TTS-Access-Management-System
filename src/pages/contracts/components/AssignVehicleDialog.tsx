@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   MobileSheetDialog,
   MobileSheetContent,
@@ -16,19 +14,28 @@ import {
   MobileSheetFooter,
 } from "@/components/shared/MobileSheet";
 import { AppTooltip } from "@/components/shared/AppTooltip";
+import { DatePicker } from "@/components/shared/DatePicker";
+import { SearchPicker } from "@/components/shared/SearchPicker";
 import { addContractVehicle } from "@/api/contracts.api";
 import { getVehicles } from "@/api/vehicles.api";
 import { getServiceErrorMessage } from "@/constants/serviceErrors";
+import { isFrameworkContract, isPartnerFramework } from "@/constants/contractType";
 import { useDebounce } from "@/hooks/useDebounce";
+import { usePermission } from "@/hooks/usePermission";
 import { applyApiErrors, getApiError, isConcurrentUpdateError } from "@/utils/apiError";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { PickList, type PickOption } from "@/pages/contracts/components/PickList";
-import { cn } from "@/lib/utils";
+import type { PickOption } from "@/pages/contracts/components/PickList";
+import { PartnerVehiclePicker, type PartnerVehicleChoice } from "@/pages/contracts/components/PartnerVehiclePicker";
+import { VehicleSourceToggle, type VehicleSource } from "@/pages/contracts/components/VehicleSourceToggle";
+import { todayInVietnam } from "@/utils/format";
+import { PARTNER_QUICK_ADD_OPEN_MESSAGE, vehicleLabel } from "@/utils/partnerVehicle";
 import { suggestWorkDays, type LineView } from "@/utils/contractLines";
-import type { ContractVehicle } from "@/types/contract.types";
+import type { ContractDetail, ContractVehicle } from "@/types/contract.types";
 
 interface AssignVehicleDialogProps {
   contractId: string;
+  /** HĐ nguyên tắc: chỉ gán xe công ty, không có số ngày làm */
+  contract: Pick<ContractDetail, "contractType" | "customer">;
   /** Dòng dịch vụ được gán xe; undefined = đóng dialog */
   line?: LineView;
   /** Có = đang gán xe thay thế cho lần giao này. */
@@ -47,19 +54,31 @@ export function AssignVehicleDialog({ line, onClose, ...rest }: AssignVehicleDia
 
 function AssignVehicleForm({
   contractId,
+  contract,
   line,
   replaces,
   onClose,
 }: Omit<AssignVehicleDialogProps, "line"> & { line: LineView }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const isFramework = isFrameworkContract(contract);
+  // Với đối tác: không số ngày làm, chỉ gán xe công ty
+  const partnerFramework = isPartnerFramework(contract);
+  const { hasPermission } = usePermission();
+  // GET /vehicles cần vehicles.view; xe đối tác chỉ cần contracts.view. HĐ nguyên tắc với đối tác không gán được xe đối tác
+  const canPickCompany = hasPermission("vehicles.view");
+  const canPickPartner = !partnerFramework;
+  const [source, setSource] = useState<VehicleSource>(canPickCompany ? "company" : "partner");
+  const isPartner = source === "partner";
+  const [partnerVehicle, setPartnerVehicle] = useState<PartnerVehicleChoice>();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [deployDate, setDeployDate] = useState<string>();
   // Giữ cả option đã chọn: danh sách lọc từ server nên xe đã chọn có thể không còn trong trang kết quả
   const [selectedVehicle, setSelectedVehicle] = useState<PickOption | undefined>();
-  const vehicleId = selectedVehicle?.id;
+  const vehicleId = isPartner ? partnerVehicle?.id : selectedVehicle?.id;
   // Đề xuất từ dòng (1 Tháng → 30 ngày…); form mount lại theo key={line.id} nên chỉ cần khởi tạo 1 lần.
   // Xe thay thế chỉ làm phần còn lại của dòng → không điền sẵn
-  const suggestedDays = replaces ? undefined : suggestWorkDays(line);
+  const suggestedDays = replaces || partnerFramework ? undefined : suggestWorkDays(line);
   const [workDays, setWorkDays] = useState(suggestedDays ?? 0);
   const [note, setNote] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -75,6 +94,7 @@ function AssignVehicleForm({
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
       }),
     staleTime: 30 * 1000,
+    enabled: canPickCompany && !isPartner,
   });
 
   const options = (vehiclesRes?.data ?? []).map((v) => ({
@@ -88,15 +108,17 @@ function AssignVehicleForm({
     mutationFn: () =>
       addContractVehicle(contractId, {
         lineItemId: line.id,
-        vehicleId: vehicleId!,
-        workDays,
+        ...(isPartner
+          ? { partnerVehicleId: vehicleId!, ...(deployDate ? { deployDate } : {}) }
+          : { vehicleId: vehicleId! }),
+        ...(partnerFramework ? {} : { workDays }),
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(replaces ? { replacesContractVehicleId: replaces.id } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
       toast.success("Đã gán xe vào dòng dịch vụ", {
-        ...(workDays === 0
+        ...(workDays === 0 && !isFramework
           ? { description: "Nhớ nhập số ngày làm cho xe để tính ngày kết thúc hợp đồng." }
           : {}),
       });
@@ -107,12 +129,13 @@ function AssignVehicleForm({
       applyApiErrors(
         err,
         (name: string, { message }) => setFieldErrors((current) => ({ ...current, [name]: message })),
-        ["vehicleId", "workDays", "note"],
+        ["vehicleId", "partnerVehicleId", "deployDate", "workDays", "note"],
         getServiceErrorMessage(err),
       );
       // 409 / 404: dữ liệu đang lệch với BE → đồng bộ lại HĐ và danh sách xe
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.detail(contractId) });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.partnerVehiclesAll });
       const code = getApiError(err).code;
       // Đóng để refetch detail ẩn nút Gán xe (cờ allowVehicle đổi giữa chừng / HĐ đã đóng / dòng bị xóa)
       if (
@@ -129,7 +152,7 @@ function AssignVehicleForm({
   });
 
   return (
-    <MobileSheetContent mobileVariant="sheet" className="min-w-0 max-w-full sm:max-w-md sm:!overflow-hidden">
+    <MobileSheetContent mobileVariant="sheet" className="min-w-0 max-w-full sm:!max-h-[90dvh] sm:max-w-md sm:!overflow-x-hidden sm:!overflow-y-auto">
       <MobileSheetHeader>
         <MobileSheetTitle>{replaces ? "Gán xe thay thế" : "Gán xe vào dòng dịch vụ"}</MobileSheetTitle>
       </MobileSheetHeader>
@@ -139,6 +162,10 @@ function AssignVehicleForm({
         onSubmit={(e) => {
           e.preventDefault();
           if (!vehicleId) return;
+          if (quickAddOpen) {
+            toast.error(PARTNER_QUICK_ADD_OPEN_MESSAGE);
+            return;
+          }
           setFieldErrors({});
           mutation.mutate();
         }}
@@ -161,7 +188,7 @@ function AssignVehicleForm({
             </AppTooltip>
             {replaces && (
               <p className="mt-1 truncate text-[length:var(--fs-sm)] text-text-secondary">
-                Thay cho xe {replaces.vehicle.model} · {replaces.vehicle.serialNumber}
+                Thay cho xe {vehicleLabel(replaces.vehicle)}
               </p>
             )}
           </div>
@@ -170,85 +197,80 @@ function AssignVehicleForm({
             <Label>
               Xe <span className="text-error">*</span>
             </Label>
-            <Popover
-              open={pickerOpen}
-              onOpenChange={(nextOpen) => {
-                setPickerOpen(nextOpen);
-                if (!nextOpen) setSearch("");
-              }}
-            >
-              <PopoverTrigger asChild>
-                <div className="relative min-w-0 max-w-full">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-secondary" />
-                  <Input
-                    role="combobox"
-                    aria-expanded={pickerOpen}
-                    value={
-                      pickerOpen
-                        ? search
-                        : selectedVehicle
-                          ? `${selectedVehicle.primary} · ${selectedVehicle.secondary}`
-                          : ""
-                    }
-                    onFocus={() => {
-                      setSearch("");
-                      setPickerOpen(true);
-                    }}
-                    // preventDefault: chặn PopoverTrigger toggle đóng lại ngay sau khi focus vừa mở
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setPickerOpen(true);
-                    }}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      setPickerOpen(true);
-                    }}
-                    // Enter khi đang tìm không được submit form với xe đã chọn trước đó
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.preventDefault();
-                    }}
-                    placeholder="Tìm theo model hoặc số serial..."
-                    className="w-full min-w-0 cursor-pointer pl-9 pr-10"
-                  />
-                  <ChevronDown
-                    className={cn(
-                      "pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary transition-transform",
-                      pickerOpen && "rotate-180",
-                    )}
-                  />
-                </div>
-              </PopoverTrigger>
-              <PopoverContent
-                align="start"
-                sideOffset={4}
-                className="w-[var(--radix-popover-trigger-width)] min-w-0 overflow-hidden border-border p-0"
-                onOpenAutoFocus={(e) => e.preventDefault()}
-              >
-                <PickList
-                  variant="simple"
-                  options={options}
-                  value={vehicleId}
-                  onChange={(id) => {
-                    setSelectedVehicle(options.find((o) => o.id === id));
-                    setFieldErrors((current) => ({ ...current, vehicleId: "" }));
-                    setSearch("");
-                    setPickerOpen(false);
-                  }}
-                  loading={isLoading}
-                  emptyText={search.trim() ? "Không tìm thấy xe phù hợp" : "Không có xe nào trong bãi"}
-                />
-              </PopoverContent>
-            </Popover>
-            {fieldErrors.vehicleId && (
-              <p className="text-[length:var(--fs-sm)] text-error">{fieldErrors.vehicleId}</p>
+            {canPickPartner && canPickCompany && (
+              <VehicleSourceToggle
+                value={source}
+                onChange={(next) => {
+                  setSource(next);
+                  setFieldErrors({});
+                }}
+              />
+            )}
+            {isPartner ? (
+              <PartnerVehiclePicker
+                value={partnerVehicle}
+                onQuickAddOpenChange={setQuickAddOpen}
+                onChange={(vehicle) => {
+                  setPartnerVehicle(vehicle);
+                  setFieldErrors((current) => ({ ...current, partnerVehicleId: "" }));
+                }}
+              />
+            ) : (
+              <SearchPicker
+                value={selectedVehicle?.id}
+                valueLabel={selectedVehicle && `${selectedVehicle.primary} · ${selectedVehicle.secondary}`}
+                options={options}
+                onPick={(id) => {
+                  setSelectedVehicle(options.find((o) => o.id === id));
+                  setFieldErrors((current) => ({ ...current, vehicleId: "" }));
+                }}
+                search={search}
+                onSearchChange={setSearch}
+                loading={isLoading}
+                placeholder="Tìm theo model hoặc số serial..."
+                emptyText={search.trim() ? "Không tìm thấy xe phù hợp" : "Không có xe nào trong bãi"}
+              />
+            )}
+            {(fieldErrors.vehicleId || fieldErrors.partnerVehicleId) && (
+              <p className="text-[length:var(--fs-sm)] text-error">
+                {fieldErrors.partnerVehicleId || fieldErrors.vehicleId}
+              </p>
             )}
             <p className="text-[length:var(--fs-sm)] text-text-secondary">
-              Chỉ hiện xe Trong bãi và chưa gán vào hợp đồng nào. Gán xe chỉ giữ xe cho hợp đồng, ngày
-              xuất bãi tự ghi khi xe chuyển sang Đang cho thuê.
+              {isPartner
+                ? "Chỉ hiện xe đối tác đang rảnh."
+                : "Chỉ hiện xe Trong bãi và chưa gán vào hợp đồng nào. Gán xe chỉ giữ xe cho hợp đồng, ngày " +
+                  "xuất bãi tự ghi khi xe chuyển sang Đang cho thuê."}
             </p>
           </div>
 
-          <div className="space-y-1">
+          {isPartner && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label>Ngày giao</Label>
+                {deployDate && (
+                  <button
+                    type="button"
+                    onClick={() => setDeployDate(undefined)}
+                    className="cursor-pointer text-[length:var(--fs-sm)] text-primary hover:underline"
+                  >
+                    Bỏ chọn
+                  </button>
+                )}
+              </div>
+              <DatePicker
+                value={deployDate}
+                onChange={setDeployDate}
+                placeholder="Để trống nếu chưa giao"
+                maxDate={todayInVietnam()}
+              />
+              {fieldErrors.deployDate && (
+                <p className="text-[length:var(--fs-sm)] text-error">{fieldErrors.deployDate}</p>
+              )}
+            </div>
+          )}
+
+          {!partnerFramework && <div className="space-y-1">
             <Label htmlFor="assign-work-days">Số ngày làm</Label>
             <Input
               id="assign-work-days"
@@ -263,6 +285,11 @@ function AssignVehicleForm({
             />
             {fieldErrors.workDays && (
               <p className="text-[length:var(--fs-sm)] text-error">{fieldErrors.workDays}</p>
+            )}
+            {isFramework && (
+              <p className="text-[length:var(--fs-sm)] text-text-secondary">
+                Để trống nếu chưa biết. Có nhập thì hệ thống nhắc khi xe đến hạn trả.
+              </p>
             )}
             {suggestedDays != null && (
               <p className="text-[length:var(--fs-sm)] text-text-secondary">
@@ -291,7 +318,7 @@ function AssignVehicleForm({
                 Dòng thuộc phụ lục: số ngày được tính từ ngày bắt đầu phụ lục.
               </p>
             )}
-          </div>
+          </div>}
 
           <div className="space-y-1">
             <Label htmlFor="assign-note">Ghi chú</Label>

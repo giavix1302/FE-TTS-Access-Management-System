@@ -48,6 +48,7 @@ export interface GetCustomersParams {
 }
 
 export interface CreateIndividualCustomerBody {
+  isPartner?: boolean;
   fullName: string;
   phone: string;
   nationalId: string;
@@ -62,6 +63,7 @@ export interface CreateIndividualCustomerBody {
 }
 
 export interface CreateBusinessCustomerBody {
+  isPartner?: boolean;
   internationalName: string;
   shortName: string;
   taxCode: string;
@@ -74,6 +76,8 @@ export interface CreateBusinessCustomerBody {
 }
 
 export interface UpdateIndividualCustomerBody {
+  /** Bỏ đánh dấu khi còn xe / hóa đơn đối tác → 409 CUSTOMER_PARTNER_IN_USE */
+  isPartner?: boolean;
   fullName?: string;
   phone?: string;
   email?: string;
@@ -89,6 +93,8 @@ export interface UpdateIndividualCustomerBody {
 }
 
 export interface UpdateBusinessCustomerBody {
+  /** Bỏ đánh dấu khi còn xe / hóa đơn đối tác → 409 CUSTOMER_PARTNER_IN_USE */
+  isPartner?: boolean;
   internationalName?: string;
   shortName?: string;
   taxCode?: string;

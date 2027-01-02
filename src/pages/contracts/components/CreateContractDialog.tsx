@@ -2,9 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AiExtractButton, ExtractSectionHeader, ExtractWarnings } from "@/components/shared/DocumentExtractButton";
 import { Label } from "@/components/ui/label";
@@ -30,15 +31,19 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   createContract,
 } from "@/api/contracts.api";
+import { getCustomerById, getCustomerContracts } from "@/api/customers.api";
+import { CONTRACT_TYPE_LABELS, isFrameworkContract } from "@/constants/contractType";
+import { isContractOpen } from "@/constants/contractStatus";
 import { extractDocument, uploadDocument } from "@/api/documents.api";
-import { getServiceErrorMessage } from "@/constants/serviceErrors";
+import { START_DATE_MAX, START_DATE_MIN } from "@/constants/inputLimits";
+import { getExtractErrorMessage } from "@/utils/extractError";
 import { usePermission } from "@/hooks/usePermission";
 import { HIDDEN_FIELDS } from "@/constants/hiddenFields";
 import { QUERY_KEYS } from "@/utils/queryKeys";
 import { cn } from "@/lib/utils";
 import { getApiError, getApiErrorMessage } from "@/utils/apiError";
 import { CurrencyInput } from "@/components/shared/CurrencyInput";
-import type { ContractAutofillFields, ExtractedCustomerFields } from "@/types/contract.types";
+import type { ContractAutofillFields, ContractType, ExtractedCustomerFields } from "@/types/contract.types";
 import { DraftLineItems } from "@/pages/contracts/components/DraftLineItems";
 import { CustomerPicker } from "@/pages/contracts/components/CustomerPicker";
 import { CreateCustomerModal } from "@/pages/contracts/components/CreateCustomerModal";
@@ -48,6 +53,7 @@ import {
   buildLineItemsPayload,
   draftsFromExtract,
   validateLineDrafts,
+  validateLineLimits,
   type LineErrors,
   type LineItemDraft,
 } from "@/utils/draftLineItems";
@@ -63,15 +69,56 @@ const CONTRACT_ERROR_FIELDS: Readonly<Record<string, string>> = {
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 const contractSchema = z.object({
+  contract_type: z.enum(["rental", "framework"]),
   customer_id: z.string({ error: "Bắt buộc chọn khách hàng" }).min(1, "Bắt buộc chọn khách hàng"),
   contract_number: z.string().trim().max(100, "Tối đa 100 ký tự").optional(),
   start_date: z.string({ error: "Bắt buộc chọn ngày bắt đầu" }).min(1, "Bắt buộc chọn ngày bắt đầu"),
   // Không còn số ngày kế hoạch: ngày kết thúc BE tự tính từ số ngày làm của xe
   deposit_amount: z.number().min(0, "Phải >= 0").optional(),
-  site_address: z.string({ error: "Bắt buộc nhập địa điểm công trường" }).trim().min(1, "Bắt buộc nhập địa điểm công trường").max(500, "Tối đa 500 ký tự"),
+  site_address: z.string().trim().max(500, "Tối đa 500 ký tự").optional(),
+}).superRefine((v, ctx) => {
+  // HĐ nguyên tắc không gắn với một công trường
+  if (v.contract_type === "rental" && !v.site_address) {
+    ctx.addIssue({ code: "custom", path: ["site_address"], message: "Bắt buộc nhập địa điểm công trường" });
+  }
 });
 
 type ContractForm = z.infer<typeof contractSchema>;
+
+// Thẻ chọn loại hợp đồng ở đầu form. Không đổi được sau khi tạo
+const TYPE_CARDS: { value: ContractType; description: string }[] = [
+  { value: "rental", description: "Cho khách thuê xe theo công trình" },
+  { value: "framework", description: "Ký một lần, dùng lâu dài với khách hàng hoặc đối tác" },
+];
+
+// Mỗi khách / đối tác thường chỉ có 1 HĐ nguyên tắc đang mở. BE không chặn nên chỉ cảnh báo
+function OpenFrameworkWarning({ customerId }: { customerId: string }) {
+  const { data } = useQuery({
+    queryKey: QUERY_KEYS.contracts.openFramework(customerId),
+    queryFn: () => getCustomerContracts(customerId, { page_size: 100 }),
+    meta: { silentError: true },
+  });
+  const existing = (data?.data ?? []).filter((c) => isFrameworkContract(c) && isContractOpen(c.status));
+  if (existing.length === 0) return null;
+  return (
+    <div className="flex gap-2 rounded-md bg-warning-light px-3 py-2 text-xs text-text-primary">
+      <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" />
+      <p className="min-w-0">
+        Khách hàng này đã có hợp đồng nguyên tắc đang mở:{" "}
+        {existing.map((c, i) => (
+          <span key={c.id}>
+            {i > 0 && ", "}
+            {/* Mở tab mới để không mất dữ liệu đang nhập */}
+            <Link to={`/contracts/${c.id}`} target="_blank" className="font-medium text-primary hover:underline">
+              {c.contractNumber || "Chưa có số HĐ"}
+            </Link>
+          </span>
+        ))}
+        . Nên dùng tiếp hợp đồng đó thay vì tạo thêm.
+      </p>
+    </div>
+  );
+}
 
 // ─── CreateContractDialog ─────────────────────────────────────────────────────
 interface CreateContractDialogProps {
@@ -90,6 +137,8 @@ export function CreateContractDialog({
   const [uploading, setUploading] = useState(false);
   // Tăng mỗi lần chọn file / đóng dialog → bỏ kết quả upload cũ về muộn (tránh gửi nhầm documentId)
   const uploadSeq = useRef(0);
+  // Đóng form / đổi file thì hủy luôn lần đọc AI đang chạy để BE dừng đọc
+  const extractAbort = useRef<AbortController | null>(null);
   const [showCreateCustomer, setShowCreateCustomer] = useState(false);
   const [extractedCustomer, setExtractedCustomer] = useState<ExtractedCustomerFields | undefined>();
   const [lineItems, setLineItems] = useState<LineItemDraft[]>([]);
@@ -104,6 +153,7 @@ export function CreateContractDialog({
 
   const { hasPermission, isFieldHidden } = usePermission();
   const canExtract = hasPermission("extract.use");
+  const canViewContracts = hasPermission("contracts.view");
 
   const hasPreview = !!file;
 
@@ -114,10 +164,61 @@ export function CreateContractDialog({
     reset,
     setValue,
     setError,
+    watch,
+    clearErrors,
     formState: { errors },
   } = useForm<ContractForm>({
     resolver: zodResolver(contractSchema),
+    defaultValues: { contract_type: "rental" },
   });
+  const [contractType, customerId] = watch(["contract_type", "customer_id"]);
+  const isFramework = contractType === "framework";
+  // Đọc cờ đối tác từ chi tiết khách: khách có thể do AI khớp hoặc vừa tạo nên không chắc có trong danh sách của ô chọn.
+  // Tải lại khi quay về tab này vì người dùng có thể vừa bật "Là đối tác" ở tab khác
+  const {
+    data: customerRes,
+    isFetching: customerFetching,
+    refetch: refetchCustomer,
+  } = useQuery({
+    queryKey: QUERY_KEYS.customers.detail(customerId ?? ""),
+    queryFn: () => getCustomerById(customerId),
+    enabled: open && isFramework && !!customerId,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    meta: { silentError: true },
+  });
+  const customer = isFramework && customerId ? customerRes?.data : undefined;
+  const partnerFramework = !!customer?.isPartner;
+  // Chưa biết khách có phải đối tác hay không thì chưa biết có được gửi số ngày làm / xe đối tác → chặn Tạo
+  const customerUnknown = isFramework && !!customerId && !customer;
+  // HĐ nguyên tắc với đối tác không gán được xe đối tác (400 PARTNER_VEHICLE_NOT_ALLOWED). Chỉ lọc lúc hiện + gửi, đổi lại
+  // khách / loại thì xe đã chọn vẫn còn
+  const contractLines = partnerFramework
+    ? lineItems.map((li) => ({ ...li, vehicles: li.vehicles.filter((v) => v.partner == null) }))
+    : lineItems;
+  const skippedPartnerVehicles =
+    lineItems.reduce((n, li) => n + li.vehicles.length, 0) - contractLines.reduce((n, li) => n + li.vehicles.length, 0);
+
+  // DraftLineItems chỉ thấy dòng đã lọc xe đối tác → ghép lại xe đang ẩn, nếu không sửa dòng là mất chúng
+  const setContractLines: typeof setLineItems = (action) =>
+    setLineItems((prev) => {
+      const apply = (lines: LineItemDraft[]) => (typeof action === "function" ? action(lines) : action);
+      if (!partnerFramework) return apply(prev);
+      const next = apply(prev.map((li) => ({ ...li, vehicles: li.vehicles.filter((v) => v.partner == null) })));
+      return next.map((li) => {
+        // Đổi sang dịch vụ không gán xe thì bỏ hết xe như bình thường
+        const hidden = li.allow_vehicle
+          ? (prev.find((p) => p._key === li._key)?.vehicles.filter((v) => v.partner != null) ?? [])
+          : [];
+        return hidden.length ? { ...li, vehicles: [...li.vehicles, ...hidden] } : li;
+      });
+    });
+
+  function changeContractType(next: ContractType) {
+    setValue("contract_type", next);
+    clearErrors();
+    setLineErrors({});
+  }
 
   function handleClose() {
     onOpenChange(false);
@@ -125,6 +226,7 @@ export function CreateContractDialog({
     setFile(null);
     setUploadedDoc(null);
     uploadSeq.current++;
+    extractAbort.current?.abort();
     setUploading(false);
     setLineItems([]);
     setLineErrors({});
@@ -141,6 +243,7 @@ export function CreateContractDialog({
   // Không cần xóa file khi đổi/đóng — BE tự dọn file tạm chưa gắn vào HĐ sau 3h
   async function handleFileChange(f: File | null) {
     const seq = ++uploadSeq.current;
+    extractAbort.current?.abort();
     setExtracting(false);
     setFile(f);
     setUploadedDoc(null);
@@ -176,9 +279,11 @@ export function CreateContractDialog({
   async function handleExtractContract() {
     if (!uploadedDoc || extracting) return;
     const seq = uploadSeq.current;
+    const controller = new AbortController();
+    extractAbort.current = controller;
     setExtracting(true);
     try {
-      const response = await extractDocument<ContractAutofillFields>(uploadedDoc.id, "contract");
+      const response = await extractDocument<ContractAutofillFields>(uploadedDoc.id, "contract", { signal: controller.signal });
       // Đã đóng dialog / đổi file trong lúc AI đọc → bỏ kết quả
       if (seq !== uploadSeq.current) return;
       const fields = response.data.fields;
@@ -205,17 +310,8 @@ export function CreateContractDialog({
       toast.success("Đã điền dữ liệu đọc từ hợp đồng");
     } catch (err) {
       if (seq !== uploadSeq.current) return;
-      const code = getApiError(err).code;
-      if (code === "EXTRACT_DISABLED") setExtractUnavailable(true);
-      const fallback =
-        code === "AI_INVALID_RESPONSE"
-          ? "AI không đọc được, vui lòng nhập tay"
-          : code === "EXTRACT_DISABLED" || code === "AI_PROVIDER_UNAVAILABLE"
-            ? "AI tạm thời không khả dụng"
-            : code === "EXTRACT_TIMEOUT"
-              ? "AI xử lý quá lâu, thử lại"
-              : getServiceErrorMessage(err);
-      toast.error(fallback);
+      if (getApiError(err).code === "EXTRACT_DISABLED") setExtractUnavailable(true);
+      toast.error(getExtractErrorMessage(err));
     } finally {
       if (seq === uploadSeq.current) setExtracting(false);
     }
@@ -235,13 +331,14 @@ export function CreateContractDialog({
   const mutation = useMutation({
     mutationFn: (data: ContractForm) =>
       createContract({
+        contractType: data.contract_type,
         customerId: data.customer_id,
         startDate: data.start_date,
-        siteAddress: data.site_address,
+        ...(data.site_address ? { siteAddress: data.site_address } : {}),
         ...(data.contract_number?.trim() ? { contractNumber: data.contract_number.trim() } : {}),
         ...(data.deposit_amount ? { depositAmount: data.deposit_amount } : {}),
         ...(uploadedDoc?.id ? { documentId: uploadedDoc.id } : {}),
-        lineItems: buildLineItemsPayload(lineItems),
+        lineItems: buildLineItemsPayload(contractLines, partnerFramework),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({
@@ -257,7 +354,7 @@ export function CreateContractDialog({
     onError: (err) => {
       const { lineErrors: nextLineErrors, mapped } = applyLineItemApiErrors(
         err,
-        lineItems,
+        contractLines,
         (name, error) => setError(name as keyof ContractForm, error),
         CONTRACT_ERROR_FIELDS,
         queryClient,
@@ -273,9 +370,20 @@ export function CreateContractDialog({
       id="create-contract-form"
       onSubmit={handleSubmit(
         (d) => {
-          const lineError = validateLineDrafts(lineItems);
+          if (customerUnknown) {
+            if (customerFetching) toast.info("Đang tải thông tin khách hàng, vui lòng bấm lại sau giây lát");
+            else toast.error("Chưa tải được thông tin khách hàng. Bấm Thử lại ở ô Khách hàng rồi tạo hợp đồng");
+            return;
+          }
+          const lineError = validateLineDrafts(contractLines);
           if (lineError) {
             toast.error(lineError);
+            return;
+          }
+          const limitErrors = validateLineLimits(contractLines);
+          if (limitErrors) {
+            setLineErrors(limitErrors);
+            toast.error("Vui lòng kiểm tra các ô báo đỏ");
             return;
           }
           mutation.mutate(d);
@@ -286,6 +394,38 @@ export function CreateContractDialog({
       // Desktop bỏ padding trái để nội dung thẳng hàng với tiêu đề dialog; mobile giữ px-5
       className="flex flex-col gap-4 px-5 sm:pl-0 py-4 flex-1"
     >
+              <div className="space-y-1.5">
+                <Label className="text-sm">
+                  Loại hợp đồng <span className="text-error">*</span>
+                </Label>
+                <div role="radiogroup" aria-label="Loại hợp đồng" className="grid grid-cols-2 gap-3">
+                  {TYPE_CARDS.map((card) => {
+                    const active = contractType === card.value;
+                    return (
+                      <button
+                        key={card.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => !active && changeContractType(card.value)}
+                        className={cn(
+                          "flex cursor-pointer flex-col gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                          active
+                            ? "border-primary bg-primary-light ring-1 ring-primary/20"
+                            : "border-border hover:border-primary/40",
+                        )}
+                      >
+                        <span className={cn("text-sm font-medium", active ? "text-primary" : "text-text-primary")}>
+                          {CONTRACT_TYPE_LABELS[card.value]}
+                        </span>
+                        <span className="text-xs text-text-secondary">{card.description}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-text-secondary">Không đổi được loại sau khi tạo.</p>
+              </div>
+
               {/* AI extract */}
               <ExtractSectionHeader
                 title="Thông tin hợp đồng"
@@ -311,7 +451,7 @@ export function CreateContractDialog({
               {/* Customer */}
               <div className="space-y-1.5">
                 <Label className="text-sm">
-                  Khách hàng <span className="text-error">*</span>
+                  {partnerFramework ? "Đối tác" : "Khách hàng"} <span className="text-error">*</span>
                 </Label>
                 <Controller
                   control={control}
@@ -333,6 +473,29 @@ export function CreateContractDialog({
                     {errors.customer_id.message}
                   </p>
                 )}
+                {customerUnknown && !customerFetching && (
+                  <p className="text-xs text-error">
+                    Không tải được thông tin khách hàng nên chưa biết có phải đối tác hay không.{" "}
+                    <button
+                      type="button"
+                      onClick={() => refetchCustomer()}
+                      className="cursor-pointer font-medium text-primary hover:underline"
+                    >
+                      Thử lại
+                    </button>
+                  </p>
+                )}
+                {isFramework && customerId && canViewContracts && <OpenFrameworkWarning customerId={customerId} />}
+                {customer && !partnerFramework && (
+                  <p className="text-xs text-text-secondary">
+                    Khách hàng này chưa được đánh dấu là đối tác nên hợp đồng chỉ có chiều cho thuê. Nếu có thuê xe của họ,
+                    bật “Là đối tác” ở{" "}
+                    <Link to={`/customers/${customer.id}`} target="_blank" className="font-medium text-primary hover:underline">
+                      trang khách hàng
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
 
               {/* Start date + Deposit */}
@@ -349,6 +512,8 @@ export function CreateContractDialog({
                         value={field.value}
                         onChange={field.onChange}
                         placeholder="Chọn ngày"
+                        minDate={START_DATE_MIN}
+                        maxDate={START_DATE_MAX}
                       />
                     )}
                   />
@@ -382,11 +547,11 @@ export function CreateContractDialog({
               {/* Site address */}
               <div className="space-y-1.5">
                 <Label className="text-sm">
-                  Địa điểm công trường <span className="text-error">*</span>
+                  {isFramework ? "Địa chỉ" : <>Địa điểm công trường <span className="text-error">*</span></>}
                 </Label>
                 <Textarea
                   rows={2}
-                  placeholder="Số nhà, đường, quận/huyện, tỉnh/thành..."
+                  placeholder={isFramework ? "Để trống nếu không gắn với địa điểm nào" : "Số nhà, đường, quận/huyện, tỉnh/thành..."}
                   className="resize-none"
                   {...register("site_address")}
                 />
@@ -397,11 +562,17 @@ export function CreateContractDialog({
                 )}
               </div>
 
+              {skippedPartnerVehicles > 0 && (
+                <p className="rounded-md bg-warning-light px-3 py-2 text-xs text-text-primary">
+                  Đã bỏ {skippedPartnerVehicles} xe đối tác: hợp đồng nguyên tắc với đối tác chỉ gán được xe công ty.
+                </p>
+              )}
               {/* ── Dịch vụ & xe ── mỗi dòng dịch vụ kèm xe của nó (dùng chung với form Thêm phụ lục) */}
               <DraftLineItems
+                partnerFramework={partnerFramework}
                 hideTotal={isFieldHidden(HIDDEN_FIELDS.contracts.totals)}
-                lineItems={lineItems}
-                setLineItems={setLineItems}
+                lineItems={contractLines}
+                setLineItems={setContractLines}
                 lineErrors={lineErrors}
                 setLineErrors={setLineErrors}
                 fileTotals={fileTotals}

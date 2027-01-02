@@ -1,27 +1,27 @@
-import { Bar, BarChart, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { formatDate, formatNumber } from "@/utils/format";
 import { formatCompactNumber } from "@/utils/aiUsage";
 import type { AiUsageDaily } from "@/types/aiUsage.types";
 
-function DailyTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: { payload: AiUsageDaily }[];
-}) {
-  if (!active || !payload?.length) return null;
-  const d = payload[0].payload;
+const chartConfig: ChartConfig = {
+  totalTokens: { label: "Token", color: "var(--color-primary)" },
+};
+
+function UsageDetail({ row }: { row: AiUsageDaily }) {
   return (
-    <div className="rounded-lg border border-border bg-bg-card px-3 py-2 text-[13px] shadow-card">
-      <p className="font-medium text-text-primary">{formatDate(d.date)}</p>
-      <p className="font-semibold text-primary">{formatNumber(d.totalTokens)} token</p>
-      <p className="text-text-secondary">
-        {formatNumber(d.requests)} lượt gọi · vào {formatNumber(d.inputTokens)} · ra{" "}
-        {formatNumber(d.outputTokens)}
+    <div className="border-t border-border pt-1.5 text-text-secondary">
+      <p>
+        {formatNumber(row.requests)} lượt gọi · vào {formatNumber(row.inputTokens)} · ra{" "}
+        {formatNumber(row.outputTokens)}
       </p>
-      {d.failedRequests > 0 && (
-        <p className="text-error">{formatNumber(d.failedRequests)} lượt lỗi</p>
+      {row.failedRequests > 0 && (
+        <p className="text-error">{formatNumber(row.failedRequests)} lượt lỗi</p>
       )}
     </div>
   );
@@ -30,27 +30,36 @@ function DailyTooltip({
 // `daily` đã đủ mọi ngày từ → đến (ngày không dùng = 0) nên vẽ thẳng, không cần điền ngày trống
 export function AiUsageDailyChart({ data }: { data: AiUsageDaily[] }) {
   return (
-    <ResponsiveContainer width="100%" height={240}>
-      <BarChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 4 }} barCategoryGap="20%">
+    <ChartContainer config={chartConfig} className="h-[240px]">
+      <BarChart data={data} margin={{ top: 8, right: 0, left: 0, bottom: 0 }} barCategoryGap="20%">
+        <CartesianGrid vertical={false} />
         <XAxis
           dataKey="date"
           tickFormatter={(v: string) => `${v.slice(8, 10)}/${v.slice(5, 7)}`}
-          tick={{ fontSize: 11, fill: "#718096" }}
           tickLine={false}
           axisLine={false}
+          tickMargin={10}
           minTickGap={16}
         />
         <YAxis
           tickFormatter={formatCompactNumber}
-          tick={{ fontSize: 11, fill: "#718096" }}
           tickLine={false}
           axisLine={false}
-          width={44}
+          tickMargin={6}
+          width={48}
           allowDecimals={false}
         />
-        <RechartsTooltip content={<DailyTooltip />} cursor={{ fill: "#F4F6F8" }} />
-        <Bar dataKey="totalTokens" fill="#1A5FAB" radius={[4, 4, 0, 0]} />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent<AiUsageDaily>
+              title={(row) => formatDate(row.date)}
+              formatValue={formatNumber}
+              footer={(row) => <UsageDetail row={row} />}
+            />
+          }
+        />
+        <Bar dataKey="totalTokens" fill="var(--color-totalTokens)" radius={[4, 4, 0, 0]} maxBarSize={24} />
       </BarChart>
-    </ResponsiveContainer>
+    </ChartContainer>
   );
 }

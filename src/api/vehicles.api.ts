@@ -55,7 +55,8 @@ export const updateVehicle = (id: string, body: Partial<VehicleUpsertBody> & { s
   axiosInstance.put(`/vehicles/${id}`, body).then((r) => r.data);
 
 // Đồng bộ từ file (AI): luôn so với file lý lịch ĐANG GẮN (không nhận documentId) → thay file trước rồi mới gọi
-export const syncExtractVehicle = (id: string) => postSyncExtract(`/vehicles/${id}/sync/extract`);
+export const syncExtractVehicle = (id: string, signal?: AbortSignal) =>
+  postSyncExtract(`/vehicles/${id}/sync/extract`, undefined, signal);
 
 export const deleteVehicle = (id: string) =>
   axiosInstance.delete(`/vehicles/${id}`).then((r) => r.data);
@@ -111,8 +112,8 @@ export const updateVehicleInsurance = (vehicleId: string, insId: string, body: U
 export const deleteVehicleInsurance = (vehicleId: string, insId: string) =>
   axiosInstance.delete(`/vehicles/${vehicleId}/insurance/${insId}`).then((r) => r.data);
 
-export const syncExtractInsurance = (vehicleId: string, insId: string, documentId?: string) =>
-  postSyncExtract(`/vehicles/${vehicleId}/insurance/${insId}/sync/extract`, documentId);
+export const syncExtractInsurance = (vehicleId: string, insId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/vehicles/${vehicleId}/insurance/${insId}/sync/extract`, documentId, signal);
 
 // --- Inspection ---
 export const getVehicleInspection = (id: string): Promise<{ data: InspectionRecord[] }> =>
@@ -128,8 +129,8 @@ export const updateVehicleInspection = (vehicleId: string, inspId: string, body:
 export const deleteVehicleInspection = (vehicleId: string, insId: string) =>
   axiosInstance.delete(`/vehicles/${vehicleId}/inspection/${insId}`).then((r) => r.data);
 
-export const syncExtractInspection = (vehicleId: string, inspId: string, documentId?: string) =>
-  postSyncExtract(`/vehicles/${vehicleId}/inspection/${inspId}/sync/extract`, documentId);
+export const syncExtractInspection = (vehicleId: string, inspId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/vehicles/${vehicleId}/inspection/${inspId}/sync/extract`, documentId, signal);
 
 // --- Images ---
 export const getVehicleImages = (id: string): Promise<{ data: VehicleImagesData }> =>

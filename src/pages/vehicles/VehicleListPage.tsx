@@ -69,7 +69,8 @@ function EngineChip({ engineType, size = "md" }: { engineType?: string; size?: "
 }
 
 function CurrentContractInfo({ contract }: { contract: NonNullable<VehicleListItem["currentContract"]> }) {
-  const details = [contract.customerName, contract.siteAddress].filter(Boolean).join(" · ");
+  const name = contract.customerIsPartner ? `Cho đối tác thuê: ${contract.customerName || "—"}` : contract.customerName;
+  const details = [name, contract.siteAddress].filter(Boolean).join(" · ");
   return (
     <div className="min-w-0 max-w-[260px]">
       <AppTooltip content={contract.contractNumber} onlyWhenTruncated>

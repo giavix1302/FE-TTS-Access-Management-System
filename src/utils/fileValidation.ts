@@ -10,6 +10,9 @@ export const DEFAULT_ACCEPTED_FILE_TYPES: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
 };
 
+/** Ảnh xe, logo: BE kiểm tra theo nội dung thật của file */
+export const IMAGE_ONLY_FILE_TYPES: Record<string, string> = { "image/jpeg": "JPEG", "image/png": "PNG" };
+
 export const PDF_ONLY_FILE_TYPES: Record<string, string> = { "application/pdf": "PDF" };
 
 // Một số máy Windows không cài Office trả file.type = "" cho .docx/.xlsx → khi type rỗng thì xét theo đuôi file

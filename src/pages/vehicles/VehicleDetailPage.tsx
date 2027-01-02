@@ -70,7 +70,7 @@ import {
 } from "@/api/vehicles.api";
 import { getAuditLogs } from "@/api/audit-logs.api";
 import { QUERY_KEYS } from "@/utils/queryKeys";
-import { PDF_ONLY_FILE_TYPES, validateUploadFile } from "@/utils/fileValidation";
+import { IMAGE_ONLY_FILE_TYPES, PDF_ONLY_FILE_TYPES, validateUploadFile } from "@/utils/fileValidation";
 import { isTempUrlExpired } from "@/utils/documentFile";
 import { formatTransportPlate } from "@/utils/transportPlate";
 import { cn } from "@/lib/utils";
@@ -92,6 +92,7 @@ import { VehicleFillSection } from "@/components/shared/VehicleFillSection";
 import { buildVehicleFillBody, defaultVehicleFillSelection } from "@/utils/vehicleFill";
 import type { VehicleFill } from "@/types/sync.types";
 import { uploadDocument } from "@/api/documents.api";
+import { isFrameworkContract } from "@/constants/contractType";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { InfoField, InfoSectionTitle } from "@/components/shared/InfoField";
 import { Separator } from "@/components/ui/separator";
@@ -1132,7 +1133,9 @@ export default function VehicleDetailPage() {
                 </span>
                 {currentContract && (
                   <span>
-                    Đang thuê:{" "}
+                    {currentContract.customerIsPartner
+                      ? `Cho đối tác thuê: ${currentContract.customerName || "—"} · `
+                      : "Đang thuê: "}
                     <Link
                       to={`/contracts/${currentContract.id}`}
                       className="font-medium text-primary hover:underline"
@@ -1275,12 +1278,18 @@ export default function VehicleDetailPage() {
                         </div>
                         <p className="flex items-start gap-1.5 text-sm text-text-primary">
                           <Building2 size={14} className="mt-0.5 shrink-0 text-text-secondary" />
-                          <span className="break-words">{currentContract.customerName || "—"}</span>
+                          <span className="break-words">
+                            {currentContract.customerIsPartner && "Cho đối tác thuê: "}
+                            {currentContract.customerName || "—"}
+                          </span>
                         </p>
-                        <p className="flex items-start gap-1.5 text-sm text-text-secondary">
-                          <MapPin size={14} className="mt-0.5 shrink-0" />
-                          <span className="break-words">{currentContract.siteAddress || "—"}</span>
-                        </p>
+                        {/* HĐ nguyên tắc thường không có địa chỉ */}
+                        {(currentContract.siteAddress || !isFrameworkContract(currentContract)) && (
+                          <p className="flex items-start gap-1.5 text-sm text-text-secondary">
+                            <MapPin size={14} className="mt-0.5 shrink-0" />
+                            <span className="break-words">{currentContract.siteAddress || "—"}</span>
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="rounded-lg border border-dashed border-border px-3 py-2.5 text-sm text-text-secondary">
@@ -2318,7 +2327,12 @@ export default function VehicleDetailPage() {
               multiple
               className="hidden"
               onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
+                // Hộp chọn file vẫn cho chọn "Tất cả file" nên phải kiểm tra lại
+                const files = Array.from(e.target.files ?? []).filter((f) => {
+                  const error = validateUploadFile(f, IMAGE_ONLY_FILE_TYPES);
+                  if (error) toast.error(`${f.name}: ${error}`);
+                  return !error;
+                });
                 setImgFiles((prev) => {
                   const merged = [...prev, ...files];
                   const maxSlots = imagesQuery.data?.remainingSlots ?? 10;

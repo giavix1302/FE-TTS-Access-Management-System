@@ -49,6 +49,10 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { PartnerChip } from "@/components/shared/PartnerChip";
+import { PartnerSwitchField } from "@/components/shared/PartnerSwitchField";
+import { FrameworkChip } from "@/pages/contracts/components/FrameworkChip";
+import { isFrameworkContract } from "@/constants/contractType";
 import { DateRange } from "@/components/shared/DateRange";
 import { AppTooltip } from "@/components/shared/AppTooltip";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
@@ -100,6 +104,7 @@ import {
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 // SĐT / CCCD bắt buộc — trừ khi đang bị ẩn theo vai trò và ô để trống (GET không trả giá trị nên không điền sẵn được → để trống = giữ nguyên)
 const individualEditSchema = z.object({
+  isPartner: z.boolean(),
   fullName: z.string({ error: "Bắt buộc nhập họ tên" }).trim().min(1, "Bắt buộc nhập họ tên").max(200),
   phone: z.string().optional(),
   email: z.string().email("Không hợp lệ").max(200).or(z.literal("")).optional(),
@@ -129,6 +134,7 @@ const individualEditSchema = z.object({
 });
 
 const businessEditSchema = z.object({
+  isPartner: z.boolean(),
   internationalName: z.string({ error: "Bắt buộc nhập tên công ty" }).trim().min(1, "Bắt buộc nhập tên công ty").max(300),
   shortName: z
     .string({ error: "Bắt buộc nhập tên viết tắt" })
@@ -222,6 +228,7 @@ function IndividualEditDialog({
   const isDesktop = useMediaQuery("(min-width: 640px)");
   // Chụp lúc mở form — `customer` có thể được tải lại trong khi form đang mở
   const [initial] = useState<IndividualEditForm>(() => ({
+    isPartner: !!customer.isPartner,
     fullName: customer.fullName,
     phone: customer.phone ?? "",
     email: customer.email ?? "",
@@ -250,16 +257,21 @@ function IndividualEditDialog({
   const mutation = useMutation({
     // PUT sửa từng phần: chuỗi tùy chọn gửi "" = xóa (kể cả gender — chọn "--" để bỏ giới tính)
     // Ô trống từ lúc mở (kể cả field bị ẩn): bỏ khỏi body → BE giữ nguyên
-    mutationFn: (body: IndividualEditForm) => updateIndividualCustomer(customer.id, omitUntouchedEmpty(body, initial)),
+    mutationFn: ({ isPartner, ...body }: IndividualEditForm) =>
+      updateIndividualCustomer(customer.id, {
+        ...omitUntouchedEmpty(body, initial),
+        ...(isPartner !== initial.isPartner ? { isPartner } : {}),
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: QUERY_KEYS.customers.detail(customer.id),
-      });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.customers.all });
+      // Cờ đối tác + tên khách hiện ở hợp đồng và ở hợp đồng hiện tại của xe
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
       toast.success("Đã cập nhật thông tin");
       onOpenChange(false);
     },
     onError: (error: unknown) => {
-      applyApiErrors(error, setError, ["fullName", "phone", "email", "nationalId"]);
+      applyApiErrors(error, setError, ["fullName", "phone", "email", "nationalId", "isPartner"]);
       if (isConcurrentUpdateError(error)) onOpenChange(false);
     },
   });
@@ -401,6 +413,14 @@ function IndividualEditDialog({
           className={`${fieldClass} mt-1`}
         />
       </div>
+
+      <Controller
+        control={control}
+        name="isPartner"
+        render={({ field }) => (
+          <PartnerSwitchField checked={field.value} onChange={field.onChange} error={errors.isPartner?.message} />
+        )}
+      />
     </form>
   );
 
@@ -474,6 +494,7 @@ function BusinessEditDialog({
   const isDesktop = useMediaQuery("(min-width: 640px)");
   // Chụp lúc mở form — `customer` có thể được tải lại trong khi form đang mở
   const [initial] = useState<BusinessEditForm>(() => ({
+    isPartner: !!customer.isPartner,
     internationalName: customer.internationalName,
     shortName: customer.shortName,
     taxCode: customer.taxCode,
@@ -486,6 +507,7 @@ function BusinessEditDialog({
   }));
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -497,12 +519,16 @@ function BusinessEditDialog({
   });
 
   const mutation = useMutation({
-    mutationFn: (body: UpdateBusinessCustomerBody) =>
-      updateBusinessCustomer(customer.id, omitUntouchedEmpty(body, initial)),
+    mutationFn: ({ isPartner, ...body }: UpdateBusinessCustomerBody) =>
+      updateBusinessCustomer(customer.id, {
+        ...omitUntouchedEmpty(body, initial),
+        ...(isPartner !== initial.isPartner ? { isPartner } : {}),
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: QUERY_KEYS.customers.detail(customer.id),
-      });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.customers.all });
+      // Cờ đối tác + tên khách hiện ở hợp đồng và ở hợp đồng hiện tại của xe
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.contracts.all });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.vehicles.all });
       toast.success("Đã cập nhật thông tin");
       onOpenChange(false);
     },
@@ -513,6 +539,7 @@ function BusinessEditDialog({
         "taxCode",
         "phone",
         "email",
+        "isPartner",
       ]);
       if (isConcurrentUpdateError(error)) onOpenChange(false);
     },
@@ -639,6 +666,14 @@ function BusinessEditDialog({
           className={`${fieldClass} mt-1`}
         />
       </div>
+
+      <Controller
+        control={control}
+        name="isPartner"
+        render={({ field }) => (
+          <PartnerSwitchField checked={field.value} onChange={field.onChange} error={errors.isPartner?.message} />
+        )}
+      />
     </form>
   );
 
@@ -1194,9 +1229,12 @@ export default function CustomerDetailPage() {
       id: "contractNumber",
       header: "Số hợp đồng",
       cell: ({ row }) => (
-        <p className="font-mono font-semibold text-text-primary text-[length:var(--fs-sm)]">
-          {row.original.contractNumber ?? "—"}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-mono font-semibold text-text-primary text-[length:var(--fs-sm)]">
+            {row.original.contractNumber ?? "—"}
+          </p>
+          <FrameworkChip contractType={row.original.contractType} className="px-2 text-[10px]" />
+        </div>
       ),
     },
     {
@@ -1204,7 +1242,11 @@ export default function CustomerDetailPage() {
       header: "Thời gian",
       cell: ({ row }) => (
         <span className="text-[length:var(--fs-sm)] text-text-secondary">
-          <DateRange from={row.original.startDate} to={row.original.endDate} />
+          {isFrameworkContract(row.original) ? (
+            <>Từ {formatDate(row.original.startDate)}</>
+          ) : (
+            <DateRange from={row.original.startDate} to={row.original.endDate} />
+          )}
         </span>
       ),
     },
@@ -1343,6 +1385,7 @@ export default function CustomerDetailPage() {
                   />
                   {activeBadge.label}
                 </span>
+                <PartnerChip isPartner={customer.isPartner} />
                 {(customer.phone || isFieldHidden(HIDDEN_FIELDS.customers.phone)) && (
                   <span className="flex items-center gap-1 text-[length:var(--fs-sm)] text-text-secondary">
                     <Phone size={11} />
@@ -1707,6 +1750,7 @@ export default function CustomerDetailPage() {
                         <p className="font-mono font-semibold text-[length:var(--fs-sm)] text-text-primary truncate flex-1">
                           {c.contractNumber ?? "—"}
                         </p>
+                        <FrameworkChip contractType={c.contractType} className="px-2 text-[10px]" />
                         <span
                           className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${className}`}
                         >
@@ -1715,7 +1759,11 @@ export default function CustomerDetailPage() {
                       </div>
                       <div className="flex items-center justify-between text-[length:var(--fs-xs)] text-text-secondary">
                         <span>
-                          <DateRange from={c.startDate} to={c.endDate} />
+                          {isFrameworkContract(c) ? (
+                            <>Từ {formatDate(c.startDate)}</>
+                          ) : (
+                            <DateRange from={c.startDate} to={c.endDate} />
+                          )}
                         </span>
                         {(hideContractTotal || c.totalAmount != null) && (
                           <span className="font-semibold text-text-primary">

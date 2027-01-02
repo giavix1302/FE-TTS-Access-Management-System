@@ -17,14 +17,19 @@ import type {
   CreateIncidentInput,
   CreateInvoiceInput,
   CreateLineItemInput,
+  CreatePartnerInvoiceInput,
+  CreatePaymentRequestInput,
   Incident,
   Invoice,
   LineItem,
+  PartnerInvoice,
+  PaymentRequest,
   UpdateAddendumInput,
   UpdateContractInput,
   UpdateContractVehicleInput,
   UpdateIncidentInput,
   UpdateLineItemInput,
+  UpdatePartnerInvoiceInput,
 } from "@/types/contract.types";
 
 interface ContractListResponse {
@@ -52,17 +57,17 @@ export const updateContract = (id: string, body: UpdateContractInput) =>
 
 // Đồng bộ từ file (AI) — chỉ so sánh, xem postSyncExtract. Quyền: HĐ / phụ lục contracts.update,
 // BBNT / hóa đơn contracts.finance; cùng extract.use
-export const syncExtractContract = (id: string, documentId?: string) =>
-  postSyncExtract<ContractSyncResult>(`/contracts/${id}/sync/extract`, documentId);
+export const syncExtractContract = (id: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract<ContractSyncResult>(`/contracts/${id}/sync/extract`, documentId, signal);
 
-export const syncExtractAddendum = (id: string, addId: string, documentId?: string) =>
-  postSyncExtract(`/contracts/${id}/addendums/${addId}/sync/extract`, documentId);
+export const syncExtractAddendum = (id: string, addId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/contracts/${id}/addendums/${addId}/sync/extract`, documentId, signal);
 
-export const syncExtractAcceptanceRecord = (id: string, recId: string, documentId?: string) =>
-  postSyncExtract(`/contracts/${id}/acceptance-records/${recId}/sync/extract`, documentId);
+export const syncExtractAcceptanceRecord = (id: string, recId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/contracts/${id}/acceptance-records/${recId}/sync/extract`, documentId, signal);
 
-export const syncExtractInvoice = (id: string, invId: string, documentId?: string) =>
-  postSyncExtract(`/contracts/${id}/invoices/${invId}/sync/extract`, documentId);
+export const syncExtractInvoice = (id: string, invId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/contracts/${id}/invoices/${invId}/sync/extract`, documentId, signal);
 
 // 204; còn xe đã xuất mà chưa trả → 409 VEHICLES_STILL_RENTING, HĐ giữ nguyên
 export const changeContractStatus = (id: string, body: ChangeContractStatusInput): Promise<void> =>
@@ -136,6 +141,44 @@ export const updateInvoice = (contractId: string, invId: string, body: Partial<C
 
 export const deleteInvoice = (contractId: string, invId: string) =>
   axiosInstance.delete(`/contracts/${contractId}/invoices/${invId}`).then((r) => r.data);
+
+// Đề nghị thanh toán — mọi loại HĐ
+export const getPaymentRequests = (contractId: string): Promise<ApiResponse<PaymentRequest[]>> =>
+  axiosInstance.get(`/contracts/${contractId}/payment-requests`).then((r) => r.data);
+
+export const createPaymentRequest = (
+  contractId: string,
+  body: CreatePaymentRequestInput,
+): Promise<ApiResponse<PaymentRequest>> =>
+  axiosInstance.post(`/contracts/${contractId}/payment-requests`, body).then((r) => r.data);
+
+export const updatePaymentRequest = (contractId: string, prId: string, body: Partial<CreatePaymentRequestInput>) =>
+  axiosInstance.put(`/contracts/${contractId}/payment-requests/${prId}`, body).then((r) => r.data);
+
+export const deletePaymentRequest = (contractId: string, prId: string): Promise<void> =>
+  axiosInstance.delete(`/contracts/${contractId}/payment-requests/${prId}`).then(() => undefined);
+
+export const syncExtractPaymentRequest = (id: string, prId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/contracts/${id}/payment-requests/${prId}/sync/extract`, documentId, signal);
+
+// Hóa đơn đối tác — ghi qua HĐ nguyên tắc. Riêng GET dùng được với mọi HĐ của khách: hóa đơn đang gắn với HĐ đó (chỉ xem)
+export const getPartnerInvoices = (contractId: string): Promise<ApiResponse<PartnerInvoice[]>> =>
+  axiosInstance.get(`/contracts/${contractId}/partner-invoices`).then((r) => r.data);
+
+export const createPartnerInvoice = (
+  contractId: string,
+  body: CreatePartnerInvoiceInput,
+): Promise<ApiResponse<PartnerInvoice>> =>
+  axiosInstance.post(`/contracts/${contractId}/partner-invoices`, body).then((r) => r.data);
+
+export const updatePartnerInvoice = (contractId: string, piId: string, body: UpdatePartnerInvoiceInput) =>
+  axiosInstance.put(`/contracts/${contractId}/partner-invoices/${piId}`, body).then((r) => r.data);
+
+export const deletePartnerInvoice = (contractId: string, piId: string): Promise<void> =>
+  axiosInstance.delete(`/contracts/${contractId}/partner-invoices/${piId}`).then(() => undefined);
+
+export const syncExtractPartnerInvoice = (id: string, piId: string, documentId?: string, signal?: AbortSignal) =>
+  postSyncExtract(`/contracts/${id}/partner-invoices/${piId}/sync/extract`, documentId, signal);
 
 // Incidents
 export const getIncidents = (contractId: string): Promise<ApiResponse<Incident[]>> =>
